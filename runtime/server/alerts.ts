@@ -8,7 +8,7 @@ import type { SessionService } from './session.ts';
 import type { AlertDelivery, AlertDue, AlertType, PushSubscriptionRecord, Store } from './store.ts';
 import { hashSecret } from './store.ts';
 import { getZone } from './zone.ts';
-import '../web/cry.js';
+import '../web/care-math.js';
 import '../web/forecast.js';
 
 type ForecastResult = { state: 'window' | 'passed' | 'few'; from?: number; to?: number; last?: number; gaps: number; period: string };
@@ -17,7 +17,9 @@ type ForecastApi = {
 };
 type DirtyMap = { feed: boolean; nap: boolean };
 type WindowSpec = { eventId: string; dueAt: number; expiresAt: number };
+type MedTimeOverride = { seenMetaISO: string; liveISO: string };
 
+const ALERT_TYPES: AlertType[] = ['reminder', 'medicine', 'nap', 'feed'];
 const DEFAULT_ALERTS: Record<AlertType, 'on' | 'off'> = { reminder: 'on', medicine: 'on', nap: 'off', feed: 'off' };
 const REQUIRED_PERM: Record<AlertType, string | null> = {
   reminder: null,
@@ -246,10 +248,73 @@ export function createAlerts({
     return store.listActivePushSubscriptions(nowMs, userId).filter(row => allowed.has(row.adult));
   }
 
+  function normalizeAlertPrefs(source: Record<string, unknown> | null): Record<AlertType, 'on' | 'off'> {
+    return {
+      reminder: source?.reminder === 'on' || source?.reminder === 'off' ? source.reminder : DEFAULT_ALERTS.reminder,
+      medicine: source?.medicine === 'on' || source?.medicine === 'off' ? source.medicine : DEFAULT_ALERTS.medicine,
+      nap: source?.nap === 'on' || source?.nap === 'off' ? source.nap : DEFAULT_ALERTS.nap,
+      feed: source?.feed === 'on' || source?.feed === 'off' ? source.feed : DEFAULT_ALERTS.feed,
+    };
+  }
+
+  function alertPrefsFor(userId: number): Record<AlertType, 'on' | 'off'> {
+    const own = store.getSetting(`user:${userId}`, 'alertPrefs');
+    let source: Record<string, unknown> | null = isRecord(own) ? own : null;
+    if (!source) {
+      const legacy = store.getSetting(`user:${userId}`, 'preferences');
+      if (isRecord(legacy) && isRecord(legacy.alerts)) source = legacy.alerts;
+    }
+    return normalizeAlertPrefs(source);
+  }
+
+  function migrateLegacyAlertPrefs(): void {
+    for (const entry of store.listSettingsByKey('preferences')) {
+      if (!/^user:\d+$/.test(entry.scope)) continue;
+      if (isRecord(store.getSetting(entry.scope, 'alertPrefs'))) continue;
+      if (!isRecord(entry.value) || !isRecord(entry.value.alerts)) continue;
+      store.putSetting(entry.scope, 'alertPrefs', normalizeAlertPrefs(entry.value.alerts));
+    }
+  }
+
   function alertEnabled(userId: number, type: AlertType): boolean {
-    const prefs = store.getSetting(`user:${userId}`, 'preferences');
-    const raw = isRecord(prefs) && isRecord(prefs.alerts) ? prefs.alerts[type] : undefined;
-    return raw === 'on' ? true : raw === 'off' ? false : DEFAULT_ALERTS[type] === 'on';
+    return alertPrefsFor(userId)[type] === 'on';
+  }
+
+  function getMedOverrides(): Record<string, MedTimeOverride> {
+    const raw = store.getSetting('app', 'medicineTimeOverrides');
+    if (!isRecord(raw)) return {};
+    const out: Record<string, MedTimeOverride> = {};
+    for (const [id, entry] of Object.entries(raw)) {
+      if (isRecord(entry) && typeof entry.seenMetaISO === 'string' && typeof entry.liveISO === 'string') {
+        out[id] = { seenMetaISO: entry.seenMetaISO, liveISO: entry.liveISO };
+      }
+    }
+    return out;
+  }
+
+  function setMedOverrides(next: Record<string, MedTimeOverride>): void {
+    store.putSetting('app', 'medicineTimeOverrides', next);
+  }
+
+  function effectiveMedMeta(bbId: string, meta: unknown, overrides: Record<string, MedTimeOverride>): unknown {
+    if (!isRecord(meta)) return meta;
+    const hit = overrides[bbId];
+    if (!hit || hit.seenMetaISO !== meta.doseTimeISO) return meta;
+    return { ...meta, doseTimeISO: hit.liveISO };
+  }
+
+  function effectiveMedicationRows(prune = false): { babyBuddyId: string; adult: string; metadata: unknown }[] {
+    const rows = store.listEventMetadata('medication');
+    const overrides = getMedOverrides();
+    if (prune && Object.keys(overrides).length) {
+      const liveIds = new Map(rows.map(r => [r.babyBuddyId, isRecord(r.metadata) ? r.metadata.doseTimeISO : null]));
+      let changed = false;
+      for (const [bbId, ov] of Object.entries(overrides)) {
+        if (liveIds.get(bbId) !== ov.seenMetaISO) { delete overrides[bbId]; changed = true; }
+      }
+      if (changed) setMedOverrides(overrides);
+    }
+    return rows.map(row => ({ ...row, metadata: effectiveMedMeta(row.babyBuddyId, row.metadata, overrides) }));
   }
 
   function hasPermission(userId: number, type: AlertType): boolean {
@@ -313,7 +378,7 @@ export function createAlerts({
 
   function reconcileAllMedicines(nowMs: number): void {
     const keep = new Set<string>();
-    const latest = latestDoseRows(store.listEventMetadata('medication'));
+    const latest = latestDoseRows(effectiveMedicationRows(true));
     for (const row of latest.values()) {
       const due = medicineScheduleFromMeta(row.babyBuddyId, row.metadata, nowMs);
       if (!due) continue;
@@ -442,10 +507,15 @@ export function createAlerts({
     if (child != null && rowChildId(row) !== child) { store.deleteAlertDue(alert.eventId); return 'cancelled'; }
     const saved = store.getEventMetadata('medication', bbId);
     const meta = isRecord(saved?.metadata) ? saved.metadata : null;
+    const overrides = getMedOverrides();
+    const effective = effectiveMedMeta(bbId, meta, overrides);
     const liveMs = typeof row.time === 'string' ? Date.parse(row.time) : NaN;
-    const metaMs = typeof meta?.doseTimeISO === 'string' ? Date.parse(meta.doseTimeISO) : NaN;
-    if (Number.isFinite(liveMs) && Number.isFinite(metaMs) && liveMs !== metaMs && meta) {
-      store.putEventMetadata({ resource: 'medication', babyBuddyId: bbId, adult: saved?.adult ?? '', metadata: { ...meta, doseTimeISO: new Date(liveMs).toISOString() } });
+    const effectiveMs = isRecord(effective) && typeof effective.doseTimeISO === 'string' ? Date.parse(effective.doseTimeISO) : NaN;
+    if (Number.isFinite(liveMs) && Number.isFinite(effectiveMs) && liveMs !== effectiveMs && meta && typeof meta.doseTimeISO === 'string') {
+      const liveISO = new Date(liveMs).toISOString();
+      if (liveMs === Date.parse(meta.doseTimeISO)) delete overrides[bbId];
+      else overrides[bbId] = { seenMetaISO: meta.doseTimeISO, liveISO };
+      setMedOverrides(overrides);
       syncMedicine(now());
       const updated = store.getAlertDue(alert.eventId);
       if (!updated || updated.dueAt > now() || updated.expiresAt <= now()) return 'cancelled';
@@ -480,7 +550,7 @@ export function createAlerts({
       return isRecord(item) && item.enabled === true && Date.parse(String(item.scheduledAt)) === fresh.dueAt;
     }
     const bbId = fresh.eventId.slice('medication:'.length);
-    const latest = latestDoseRows(store.listEventMetadata('medication'));
+    const latest = latestDoseRows(effectiveMedicationRows(false));
     const winner = fresh.nameKey ? latest.get(fresh.nameKey) : latest.get(`id:${bbId}`);
     if (!winner || winner.babyBuddyId !== bbId) return false;
     const due = medicineScheduleFromMeta(bbId, winner.metadata, nowMs);
@@ -639,6 +709,7 @@ export function createAlerts({
   function start(): void {
     const nowMs = now();
     store.deleteExpiredSessions(nowMs);
+    migrateLegacyAlertPrefs();
     reconcileAllReminders(nowMs);
     reconcileAllMedicines(nowMs);
     for (const kind of ['feed', 'nap'] as const) {
@@ -668,6 +739,7 @@ export function createAlerts({
       thisSessionSelected: subs.length > 0 && subs[0].sessionIdHash === sessionHash,
       adultSubscribed: subs.length > 0,
       authError: lastAuthError !== null,
+      preferences: alertPrefsFor(userId),
     };
   }
 
@@ -699,9 +771,42 @@ export function createAlerts({
     return config(session);
   }
 
-  function deliveryFor(userId: number, enabled: boolean): 'push' | 'unavailable' {
-    if (!enabled || !contact || !alertEnabled(userId, 'reminder')) return 'unavailable';
-    return activeSubs(now(), userId).length > 0 ? 'push' : 'unavailable';
+  function validatePreferences(body: unknown): Partial<Record<AlertType, 'on' | 'off'>> {
+    if (!isRecord(body)) throw new HttpError(400, 'Choose on or off for each alert type.');
+    const entries = Object.entries(body);
+    if (!entries.length) throw new HttpError(400, 'Choose on or off for each alert type.');
+    const patch: Partial<Record<AlertType, 'on' | 'off'>> = {};
+    for (const [key, val] of entries) {
+      if (!ALERT_TYPES.includes(key as AlertType) || (val !== 'on' && val !== 'off')) {
+        throw new HttpError(400, 'Choose on or off for each alert type.');
+      }
+      patch[key as AlertType] = val;
+    }
+    return patch;
+  }
+
+  function savePreferences(session: Session, body: unknown) {
+    const userId = sessionUserId(session);
+    const patch = validatePreferences(body);
+    const next = { ...alertPrefsFor(userId), ...patch };
+    store.putSetting(`user:${userId}`, 'alertPrefs', next);
+    syncPreferencesWrite(userId, now());
+    return config(session);
+  }
+
+  function clearMedOverridesForOp(op: { babyBuddyId: string | null; babyBuddyIds: string[]; intent: unknown }): void {
+    const candidates = new Set<string>();
+    if (typeof op.babyBuddyId === 'string') candidates.add(op.babyBuddyId);
+    for (const id of op.babyBuddyIds) candidates.add(id);
+    if (isRecord(op.intent) && typeof op.intent.target === 'string') candidates.add(op.intent.target);
+    if (!candidates.size) return;
+    const overrides = getMedOverrides();
+    let changed = false;
+    for (const raw of candidates) {
+      const bbId = raw.startsWith('medication:') ? raw.slice('medication:'.length) : raw;
+      if (bbId && Object.hasOwn(overrides, bbId)) { delete overrides[bbId]; changed = true; }
+    }
+    if (changed) setMedOverrides(overrides);
   }
 
   function syncPreferencesWrite(userId: number, nowMs: number): void {
@@ -723,8 +828,7 @@ export function createAlerts({
       const base = stripResourcePrefix(op.resource);
       const nowMs = now();
       if (base === 'reminder') { reconcileUserReminders(sessionUserId(session), nowMs); return; }
-      if (base === 'medication') { syncMedicine(nowMs); return; }
-      if (base === 'preferences') { syncPreferencesWrite(sessionUserId(session), nowMs); return; }
+      if (base === 'medication') { clearMedOverridesForOp(op); syncMedicine(nowMs); return; }
       if (base === 'feedings') { void refreshForecast('feed', sessionUserId(session)); return; }
       if (base === 'sleep') { void refreshForecast('nap', sessionUserId(session)); return; }
       if (base === 'timers') {
@@ -743,7 +847,7 @@ export function createAlerts({
     await Promise.allSettled([forecastChain.feed, forecastChain.nap]);
   }
 
-  return { config, subscribe, unsubscribe, deliveryFor, onEnroll, onWrite, flush, start, stop, tick };
+  return { config, subscribe, unsubscribe, validatePreferences, savePreferences, onEnroll, onWrite, flush, start, stop, tick };
 }
 
 export type AlertService = ReturnType<typeof createAlerts>;

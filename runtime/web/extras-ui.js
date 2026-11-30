@@ -405,7 +405,7 @@ globalThis.LittleDaysExtrasUI = (() => {
 
   function sleepPlanHTML() {
     const today = todayISO();
-    const ageDays = LittleDaysCryLog.ageDaysOf(S.child?.birthDate, today);
+    const ageDays = LittleDaysCareMath.ageDaysOf(S.child?.birthDate, today);
     const plan = SG().planForAge(ageDays, S.lang === 'es');
     const name = babyName();
     const meta = plan.band ? `${name} · ${ageText(ageDays)} · ${plan.band.label}` : tr('noBirthMeta', name);
@@ -438,7 +438,7 @@ globalThis.LittleDaysExtrasUI = (() => {
     const item = X.photos[idx];
     const atStart = idx === 0, atEnd = idx === total - 1;
     const pct = Math.round(((idx + 1) / total) * 100);
-    const photoAgeDays = item.iso ? LittleDaysCryLog.ageDaysOf(S.child?.birthDate, item.iso) : null;
+    const photoAgeDays = item.iso ? LittleDaysCareMath.ageDaysOf(S.child?.birthDate, item.iso) : null;
     const ageLine = ageText(photoAgeDays);
     const dateStr = weekdayShortDate(item.iso);
     const caption = item.title || item.photoName || '';

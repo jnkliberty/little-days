@@ -592,7 +592,7 @@ globalThis.LittleDaysReportsUI = (() => {
     const p = permissions(), days = R.period === 14 ? 14 : 7, today = todayISO(), nowMin = nowM();
     const endOffset = RP().reportEndOffset(nowMin);
     const range = rangeLabel(shiftISO(today, endOffset - days), shiftISO(today, endOffset - 1));
-    const age = ageText(LittleDaysCryLog.ageDaysOf(S.child?.birthDate, today));
+    const age = ageText(LittleDaysCareMath.ageDaysOf(S.child?.birthDate, today));
     const meta = [babyName(), age, range].filter(Boolean).join(' · ');
     const head = periodBar([7, 14], days, meta);
     if (R.state === 'loading') return sheetWrap(tr('doctorTitle'), head + loadingCards());

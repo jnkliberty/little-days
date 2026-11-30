@@ -139,3 +139,12 @@ test('after Enter the minutes again, a typed Started keeps Ended where it is', (
   assert.equal(s.manualDuration, '20');
   assert.equal(api.ok(s), true);
 });
+
+// Owner report, 2026-11-30 at 2:40 AM: a sleep from 11:20 PM would not save. The rule above was for feeds only.
+test('after midnight, a sleep typed as 11:20 PM is last night and can save', () => {
+  const api = form('2026-11-30T08:40:00Z');  // 2:40 AM in Chicago
+  const s = typeStart(api, { kind: 'sleep', manual: true, manualDate: api.dayISO(0), endHour: '2', endMinute: '40', endPeriod: 'AM', manualDuration: '' }, '11', '20', 'PM');
+  api.syncRange('manualEndClock');
+  assert.equal(s.manualDate, '2026-11-29');
+  assert.equal(api.ok(s), true);
+});

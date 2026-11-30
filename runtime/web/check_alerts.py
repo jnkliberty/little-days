@@ -110,6 +110,7 @@ def open_app(browser, base, state_data=None, push_cfg=None, permission="default"
         "available": True, "vapidPublicKey": VAPID_PUB,
         "sessionSubscribed": bool(existing_endpoint), "thisSessionSelected": bool(existing_endpoint),
         "adultSubscribed": bool(existing_endpoint), "authError": False,
+        "preferences": {"reminder": "on", "medicine": "on", "nap": "off", "feed": "off"},
     }
     page.writes, page.errors = [], []
     page.on("pageerror", lambda e: page.errors.append(str(e)))
@@ -136,8 +137,17 @@ def open_app(browser, base, state_data=None, push_cfg=None, permission="default"
         page.push_cfg.update({"sessionSubscribed": False, "thisSessionSelected": False, "adultSubscribed": False})
         route.fulfill(json=page.push_cfg)
 
+    def handle_prefs(route):
+        body = route.request.post_data_json or {}
+        page.writes.append({"method": route.request.method, "path": "/api/push/preferences", "body": body})
+        prefs = dict(page.push_cfg.get("preferences") or {"reminder": "on", "medicine": "on", "nap": "off", "feed": "off"})
+        prefs.update(body)
+        page.push_cfg["preferences"] = prefs
+        route.fulfill(json=page.push_cfg)
+
     page.route("**/api/push/subscribe", handle_sub)
     page.route("**/api/push/unsubscribe", handle_unsub)
+    page.route("**/api/push/preferences", handle_prefs)
 
     def handle_state(route):
         query = parse_qs(urlparse(route.request.url).query)
@@ -208,8 +218,8 @@ def audit_push_enrollment_and_states(browser, base):
     check("Settings renders all 4 per-type switch rows when permitted", page.locator("[data-alerts-settings] .al-type-row").count() == 4)
     page.locator("[data-act='alerts-switch'][data-arg='nap:on']").click()
     page.wait_for_timeout(150)
-    pref_write = [w for w in page.writes if w["path"] == "/api/preferences"]
-    check("flipping Nap switch persists alerts.nap='on'", bool(pref_write) and pref_write[-1]["body"]["alerts"]["nap"] == "on")
+    pref_write = [w for w in page.writes if w["path"] == "/api/push/preferences"]
+    check("flipping Nap switch persists nap='on' via /api/push/preferences", bool(pref_write) and pref_write[-1]["body"]["nap"] == "on")
     check("enrollment flow has 0 JS errors", len(page.errors) == 0)
     page.context.close()
 
@@ -304,12 +314,12 @@ def audit_reminders_two_phones_and_swipe(browser, base):
     rem_tomorrow = {
         "id": "reminder:00000000-0000-4000-8000-000000000001", "type": "reminder",
         "recipient": "Sam", "by": "Sam", "what": "feed", "scheduledAt": "2026-11-11T14:00:00.000Z",
-        "day": "2026-11-11", "hour": 8, "minute": 0, "period": "AM", "t": 1440 + 480, "enabled": True, "delivery": "push",
+        "day": "2026-11-11", "hour": 8, "minute": 0, "period": "AM", "t": 1440 + 480, "enabled": True,
     }
     rem_today = {
         "id": "reminder:00000000-0000-4000-8000-000000000002", "type": "reminder",
         "recipient": "Sam", "by": "Sam", "what": "medicine", "scheduledAt": "2026-11-10T15:00:00.000Z",
-        "day": "2026-11-10", "hour": 9, "minute": 0, "period": "AM", "t": 540, "enabled": True, "delivery": "push",
+        "day": "2026-11-10", "hour": 9, "minute": 0, "period": "AM", "t": 540, "enabled": True,
     }
     st = base_state(reminders=[rem_tomorrow, rem_today], entries=[rem_today])
 

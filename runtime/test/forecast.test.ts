@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // The forecast rule (plan 2026-11-21, Group 1; look approved 2026-11-21, round 2). web/forecast.js sets globalThis.LittleDaysForecast
-// and reuses the session and gap code of web/cry.js. Invented records only. Minute 0 is today at midnight, a day is 1440.
-await import('../web/cry.js');
+// and reuses the shared session and gap code of web/care-math.js. Invented records only. Minute 0 is today at midnight, a day is 1440.
+await import('../web/care-math.js');
 await import('../web/forecast.js');
 const {forecast} = (globalThis as any).LittleDaysForecast;
 

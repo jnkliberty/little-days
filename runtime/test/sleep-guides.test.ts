@@ -10,7 +10,7 @@ function loadGuides() {
   const ctx: Record<string, unknown> = {globalThis: null};
   ctx.globalThis = ctx;
   load('../web/trends.js', ctx);
-  load('../web/cry.js', ctx);
+  load('../web/care-math.js', ctx);
   load('../web/forecast.js', ctx);
   load('../web/care-guidance.js', ctx);
   load('../web/sleep-guides.js', ctx);

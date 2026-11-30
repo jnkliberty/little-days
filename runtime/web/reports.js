@@ -1,11 +1,11 @@
 /* Pure report data and calculations for Group 3 (plan 2026-11-21, lines 233 to 253).
-   Touches no DOM or network. Calls LittleDaysTrends, LittleDaysCryLog, LittleDaysForecast, LittleDaysAgeNorms and LittleDaysCareGuidance
+   Touches no DOM or network. Calls LittleDaysTrends, LittleDaysCareMath, LittleDaysForecast, LittleDaysAgeNorms and LittleDaysCareGuidance
    so there is never a second copy of the sleep, feed, gap, or age-band math. */
 globalThis.LittleDaysReports = (() => {
   const DAY = 1440;
   const MAX_CHUNK = 31;
   const trends = () => globalThis.LittleDaysTrends;
-  const cryLog = () => globalThis.LittleDaysCryLog;
+  const math = () => globalThis.LittleDaysCareMath;
   const fc = () => globalThis.LittleDaysForecast;
   const norms = () => globalThis.LittleDaysAgeNorms;
   const guidance = () => globalThis.LittleDaysCareGuidance;
@@ -101,7 +101,7 @@ globalThis.LittleDaysReports = (() => {
   }
 
   function feedGaps(entries, firstOffset, endOffset) {
-    const {startOf} = trends(), {feedPoints, partOf} = cryLog();
+    const {startOf} = trends(), {feedPoints, partOf} = math();
     const from = startOf(firstOffset), stop = startOf(endOffset);
     const points = feedPoints(Array.isArray(entries) ? entries : [], stop).filter(p => p.start >= from && p.start < stop);
     const all = [], day = [], night = [];
@@ -201,7 +201,7 @@ globalThis.LittleDaysReports = (() => {
     const feedAvg = permissions.feedings !== false ? metricAvg(currentDays, 'feedCount') : null;
     const wetAvg = permissions.changes !== false ? metricAvg(currentDays, 'wet') : null;
     const dirtyAvg = permissions.changes !== false ? metricAvg(currentDays, 'dirty') : null;
-    const ageDays = cryLog().ageDaysOf(birthDate, todayISO);
+    const ageDays = math().ageDaysOf(birthDate, todayISO);
     const round1 = v => Math.round(v * 10) / 10;
     return {
       endOffset,
@@ -240,7 +240,7 @@ globalThis.LittleDaysReports = (() => {
     const sleeps = mergedSleeps(entries, trends().startOf(endOffset));
     const schedule = days.map(d => ({offset: d.offset, date: d.date, nightMin: d.nightMin, napMin: d.napMin, sleepMin: d.sleepMin, ...daySleepSchedule(sleeps, d.offset)}));
     const logged = schedule.filter(d => d.sleepMin !== null);
-    const ageDays = cryLog().ageDaysOf(birthDate, todayISO);
+    const ageDays = math().ageDaysOf(birthDate, todayISO);
     return {
       endOffset,
       windowDays,
@@ -270,7 +270,7 @@ globalThis.LittleDaysReports = (() => {
     const totalFeeds = days.reduce((sum, d) => sum + (d.feedCount || 0), 0);
     const totalBreast = days.reduce((sum, d) => sum + (d.breastCount || 0), 0);
     const totalBottle = days.reduce((sum, d) => sum + (d.bottleCount || 0), 0);
-    const ageDays = cryLog().ageDaysOf(birthDate, todayISO);
+    const ageDays = math().ageDaysOf(birthDate, todayISO);
     return {
       endOffset,
       windowDays,
@@ -317,7 +317,7 @@ globalThis.LittleDaysReports = (() => {
       fromDate: trends().shiftDate(todayISO, endOffset - windowDays),
       toDate: trends().shiftDate(todayISO, endOffset - 1),
       exportUrl: exportUrl(todayISO, endOffset, windowDays),
-      ageDays: cryLog().ageDaysOf(birthDate, todayISO),
+      ageDays: math().ageDaysOf(birthDate, todayISO),
       averages: {
         feeds: permissions.feedings !== false ? metricAvg(days, 'feedCount') : null,
         sleepMin: permissions.sleep !== false ? metricAvg(days, 'sleepMin') : null,

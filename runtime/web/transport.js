@@ -152,6 +152,7 @@
     async pushConfig() { return request('/api/push/config'); },
     async pushSubscribe(subscription) { return request('/api/push/subscribe', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(subscription)}); },
     async pushUnsubscribe(endpoint) { return request('/api/push/unsubscribe', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({endpoint})}); },
+    async pushPreferences(alerts) { return request('/api/push/preferences', {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(alerts)}); },
     async development() { return request('/api/development',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(60000)}); },
     async chat(payload) { return request('/api/ai/chat', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload), signal:AbortSignal.timeout(30000)}); },
     async care() { return request('/api/care'); },

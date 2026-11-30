@@ -7,7 +7,7 @@ const DAY_START = 420; // 7:00 AM
 
 async function loadModules() {
   await import('../web/trends.js');
-  await import('../web/cry.js');
+  await import('../web/care-math.js');
   await import('../web/forecast.js');
   await import('../web/age-norms.js');
   await import('../web/charts.js');

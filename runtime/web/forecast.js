@@ -1,6 +1,6 @@
 /* The feed and nap forecasts of the insight card (plan 2026-11-21, Group 1; look approved by owner 2026-11-21, round 2).
    It sets globalThis.LittleDaysForecast and touches no browser object, so a node script can load it (tools/forecast-replay.mjs).
-   Load after web/cry.js: the sessions, the gaps and the day split come from LittleDaysCryLog. Time is in minutes on the axis of
+   Load after web/care-math.js: the sessions, the gaps and the day split come from LittleDaysCareMath. Time is in minutes on the axis of
    S.entries: minute 0 is today at midnight (local), a day is 1440.
 
    forecast({entries, now, run, sleepRun, complete, feeds, sleep}) -> {feed, nap}
@@ -14,7 +14,7 @@
 */
 globalThis.LittleDaysForecast = (() => {
   const MIN_GAPS = 8;
-  const log = () => globalThis.LittleDaysCryLog;
+  const math = () => globalThis.LittleDaysCareMath;
   const quantile = (sorted, p) => { const i = (sorted.length - 1) * p, lo = Math.floor(i); return sorted[lo] + (sorted[Math.ceil(i)] - sorted[lo]) * (i - lo); };
   const round5 = m => Math.round(m / 5) * 5;
 
@@ -27,7 +27,7 @@ globalThis.LittleDaysForecast = (() => {
 
   function forecast({entries = [], now, run = null, sleepRun = null, complete = false, feeds = true, sleep = true}) {
     if (complete !== true || !Number.isFinite(now)) return {feed: null, nap: null};
-    const {feedPoints, sleepPoints, gapsOf, partOf} = log(), list = Array.isArray(entries) ? entries : [], period = partOf(now);
+    const {feedPoints, sleepPoints, gapsOf, partOf} = math(), list = Array.isArray(entries) ? entries : [], period = partOf(now);
     let feed = null, nap = null;
     if (feeds && !run) {
       const points = feedPoints(list, now);

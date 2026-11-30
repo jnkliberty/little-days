@@ -38,7 +38,7 @@ const records = createRecords({store, sessions});
 const alerts = createAlerts({store, sessions, pushContact: process.env.LITTLE_DAYS_PUSH_CONTACT, passcodeOff});
 const timers = createTimers({store, sessions, records, onTakeOverSaved: (session, opId) => alerts.onWrite(session, opId)});
 const photos = createPhotos({store, sessions, baseUrl});
-const household = createHousehold({store, sessions, records, alertDelivery: (userId, enabled) => alerts.deliveryFor(userId, enabled)});
+const household = createHousehold({store, sessions, records});
 // An install with an existing care consumer sets LITTLE_DAYS_CARE_SOURCE to the value that consumer already reads.
 const care = createCare({store, sessions, source: process.env.LITTLE_DAYS_CARE_SOURCE});
 const ai = createAI({store, records});

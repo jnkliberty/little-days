@@ -7,7 +7,7 @@ globalThis.LittleDaysSleepGuides = (() => {
   const SETTLING_AGE_DAYS = 183; // D4: 6 months (30.44 * 6 = 182.64 -> day 183)
   const DAY = 1440;
   const trends = () => globalThis.LittleDaysTrends;
-  const cryLog = () => globalThis.LittleDaysCryLog;
+  const math = () => globalThis.LittleDaysCareMath;
   const fc = () => globalThis.LittleDaysForecast;
   const guidance = () => globalThis.LittleDaysCareGuidance;
   const round5 = m => Math.round(m / 5) * 5;
@@ -267,7 +267,7 @@ globalThis.LittleDaysSleepGuides = (() => {
   }
 
   function mergedSleeps(entries, stopMin) {
-    const list = cryLog().sleepPoints(Array.isArray(entries) ? entries : [], stopMin);
+    const list = math().sleepPoints(Array.isArray(entries) ? entries : [], stopMin);
     return list.reduce((out, p) => {
       const prev = out[out.length - 1];
       if (prev && p.start <= prev.end) prev.end = Math.max(prev.end, p.end);
@@ -317,7 +317,7 @@ globalThis.LittleDaysSleepGuides = (() => {
     const endOffset = trends().offsetOf(nowMin);
     const stopMin = trends().startOf(endOffset);
     const sleeps = mergedSleeps(entries, stopMin);
-    const gaps = cryLog().gapsOf(sleeps, stopMin, 'day');
+    const gaps = math().gapsOf(sleeps, stopMin, 'day');
     if (gaps.length < minGaps) return {ready: false, gaps: gaps.length, minGaps};
 
     const sortedGaps = [...gaps].sort((a, b) => a - b);

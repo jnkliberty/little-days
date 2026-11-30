@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 // The logic file of the Crying button. It sets globalThis.LittleDaysCryLog and touches no browser object.
 // Invented records only. Time is in minutes: minute 0 is today at midnight, a day is 1440 (the axis of S.entries).
 import {captureOf} from '../server/cries.ts';   // the server's own header check, so the two sides cannot drift
+await import('../web/care-math.js');
 await import('../web/cry.js');
 const {careRows, order, rankOf, aboutUsual, median, snapshot, missingDays, isComplete, ageDaysOf, captureHeader, createQueue} = (globalThis as any).LittleDaysCryLog;
 

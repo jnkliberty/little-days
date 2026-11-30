@@ -749,7 +749,7 @@ function forecastFacts(){
   if(S.preferences?.forecast==='off'||!globalThis.LittleDaysForecast)return [];
   const today=todayISO(),now=nowExactM();
   const out=LittleDaysForecast.forecast({entries:homeEntries(today),now,run:shownRun(),sleepRun:shownRun(S.sleepRun)||S.sleepPaused||null,
-    complete:LittleDaysCryLog.isComplete(homeReads,today)&&homeReads.has(today)&&homeReads.has(dayISO(-1)),feeds:resourceAllowed('feedings'),sleep:resourceAllowed('sleep')});
+    complete:LittleDaysCareMath.isComplete(homeReads,today)&&homeReads.has(today)&&homeReads.has(dayISO(-1)),feeds:resourceAllowed('feedings'),sleep:resourceAllowed('sleep')});
   return [['feed',out.feed,'feeds'],['nap',out.nap,'sleep']].filter(([,f])=>f&&f.state!=='few').map(([kind,f,topic])=>{
     const range=fcRange(f.from,f.to),title=t(kind==='feed'?'fcFeed':'fcNap'),note=t(f.state==='passed'?'fcPassed':'fcBasis');
     return {id:`forecast:${kind}:${today}`,kind:'forecast',topic,title,headline:range,note,body:`${title}: ${range}. ${note}.`,
@@ -1980,7 +1980,7 @@ function quickSheet(s) {
 function medSheet(s) {
   const nextField = LittleDaysAlertsUI.medNextFieldHTML({id:'next',value:s.next,lang:S.lang,glyph,esc});
   const body = field('name',t('medName'),s.name||'') + field('dose',t('dose'),s.dose||'','number','min="0.01" step="any"') + choices('unit',t('unit'),[['',t('chooseUnit')],['mg','mg'],['ml','mL'],['tablets','tablets'],['drops','drops']],s.unit||'') + nextField + field('medDate',t('date'),s.date||dayISO(0),'date') + clockChoices('med',s.hour??'3',s.minute??'20',s.period||'PM') + loggedByFields(s) + noteBlock(s,field('medNote',t('note'),s.note||''),s.note);
-  return sheetShell(t('medicine'), body, {label:t('save'), on:!!(s.name||'').trim() && positive(s.dose) && ['mg','ml','tablets','drops'].includes(s.unit) && LittleDaysAlertsUI.validMedNext(s.next) && validEventDateTime(s)});
+  return sheetShell(t('medicine'), body, {label:t('save'), on:!!(s.name||'').trim() && positive(s.dose) && ['mg','ml','tablets','drops'].includes(s.unit) && LittleDaysCareMath.validMedNext(s.next) && validEventDateTime(s)});
 }
 function tempSheet(s) {
   const shown=s.c==null?'':(s.tu==='F'?c2f(s.c):s.c).toFixed(1);
@@ -2044,10 +2044,10 @@ function followFeedEnd(s,id){
   if(clock)clock.value=clock.hasAttribute('data-clock-numeric')?(s.hour?`${s.hour}:${s.minute}`:''):clockText(s.hour,s.minute,s.period);
   if(period)period.value=s.period;
 }
-// A typed feed Started later than now is last night's, as for Started earlier?, until the parent picks a Day (More details).
+// A typed Started later than now (any form) is last night's, as for Started earlier?, until the parent picks a Day (More details).
 // Owner, 2026-11-20: after midnight an 11:50 PM bottle read as tonight, so every feed form refused it as later than now.
 function followStartDay(s,id){
-  if(s.kind!=='feed'||s.dayEdited||!/^manual(Clock|Period)$/.test(id))return;
+  if(s.dayEdited||!/^manual(Clock|Period)$/.test(id))return;
   const at=startMinutes(dayISO(0),s.hour,s.minute,s.period);if(at===null)return;
   const day=at>nowM()&&nowM()-(at-1440)<=720?dayISO(-1):dayISO(0);if(day===s.manualDate)return;
   s.manualDate=day;const box=$('[data-fid="manualDate"]');if(box)box.value=day;
@@ -2198,7 +2198,7 @@ const EDIT_VALIDATORS={
   pump:s=>validNumber(s.valueLeftMl)&&validNumber(s.valueRightMl)&&(+s.valueLeftMl + +s.valueRightMl)>0&&validEditRange(s,s.valueDur),
   sleep:s=>[true,false].includes(s.valueNap)&&validEditRange(s,s.valueDur),
   diaper:s=>['W','D','B'].includes(s.valueKind),
-  med:s=>!!s.valueName?.trim()&&positive(s.valueDose)&&['mg','ml','tablets','drops'].includes(s.valueUnit)&&LittleDaysAlertsUI.validMedNext(s.valueNext),
+  med:s=>!!s.valueName?.trim()&&positive(s.valueDose)&&['mg','ml','tablets','drops'].includes(s.valueUnit)&&LittleDaysCareMath.validMedNext(s.valueNext),
   temp:s=>validNumber(s.valueTemp),
   growth:s=>[s.valueKg,s.valueCm,s.valueHead].some(positive)&&[s.valueKg,s.valueCm,s.valueHead].every(v=>v===''||positive(v)),
   note:(s,e)=>e?.what==='visit'?!!(s.valueProvider||s.valueReason||s.valueObservations||s.valueInstructions||s.valueWeightKg!==''||s.valueLengthCm!==''||s.valueHeadCm!=='')&&startMinutes(s.editDate,s.hh,s.mm,s.period)<=nowM():!!s.editNote?.trim()||!!s.photo,
@@ -2454,7 +2454,7 @@ async function saveQuick(s){
 function editBase(e,s){if(e.type==='note')e.text=s.editNote||'';else e.note=s.editNote||'';e.t=isoDay(s.editDate)*1440+((+s.hh%12)+(s.period==='PM'?12:0))*60+(+s.mm||0);if(e.type==='note'||e.what==='mile'){e.title=s.editTitle||'';e.photo=s.photoRemoved?null:(s.photo||e.photo);e.photoName=s.photoRemoved?'':(s.photoName||e.photoName||'');}}
 function editEntryValues(e,s){editFeedValues(e,s);editHealthValues(e,s);editOtherValues(e,s);if(e.what==='appointment')Object.assign(e,{title:s.valueTitle.trim(),provider:s.valueProvider,location:s.valueLocation,note:s.editNote});if(e.what==='visit')Object.assign(e,{provider:s.valueProvider,reason:s.valueReason,observations:s.valueObservations,instructions:s.valueInstructions,weightKg:s.valueWeightKg===''?null:+s.valueWeightKg,lengthCm:s.valueLengthCm===''?null:+s.valueLengthCm,headCm:s.valueHeadCm===''?null:+s.valueHeadCm,followUpDate:s.valueFollowUp||null});}
 function editFeedValues(e,s){if(e.type==='feed')Object.assign(e,{side:s.valueSide,dur:+s.valueDur});if(e.type==='bottle')Object.assign(e,{ml:+s.valueMl,milk:s.valueMilk,dur:+s.valueDur});if(e.type==='pump'){e.sideAmounts={L:+s.valueLeftMl,R:+s.valueRightMl};e.leftMl=+s.valueLeftMl;e.rightMl=+s.valueRightMl;e.ml=+s.valueLeftMl + +s.valueRightMl;e.side='B';e.dur=+s.valueDur;}if(e.type==='sleep')Object.assign(e,{dur:+s.valueDur,nap:s.valueNap});}
-function editHealthValues(e,s){if(e.type==='diaper')Object.assign(e,{kind:s.valueKind,tex:s.valueTex||null,col:s.valueCol||null});if(e.type==='med')Object.assign(e,{name:s.valueName,dose:s.valueDose,unit:s.valueUnit,next:LittleDaysAlertsUI.parseMedNext(s.valueNext)});if(e.type==='temp')e.c=s.valueTempUnit==='F'?f2c(+s.valueTemp):+s.valueTemp;if(e.type==='growth'){for(const k of ['kg','cm','head'])delete e[k];if(s.valueKg!=='')e.kg=+s.valueKg;if(s.valueCm!=='')e.cm=+s.valueCm;if(s.valueHead!=='')e.head=+s.valueHead;}if(e.type==='reminder')Object.assign(e,{recipient:s.valueRecipient,what:s.valueWhat,enabled:s.valueEnabled,day:isoDay(s.valueDate),hour:+s.valueHour,minute:+s.valueMinute,period:s.valuePeriod});}
+function editHealthValues(e,s){if(e.type==='diaper')Object.assign(e,{kind:s.valueKind,tex:s.valueTex||null,col:s.valueCol||null});if(e.type==='med')Object.assign(e,{name:s.valueName,dose:s.valueDose,unit:s.valueUnit,next:LittleDaysCareMath.parseMedNext(s.valueNext)});if(e.type==='temp')e.c=s.valueTempUnit==='F'?f2c(+s.valueTemp):+s.valueTemp;if(e.type==='growth'){for(const k of ['kg','cm','head'])delete e[k];if(s.valueKg!=='')e.kg=+s.valueKg;if(s.valueCm!=='')e.cm=+s.valueCm;if(s.valueHead!=='')e.head=+s.valueHead;}if(e.type==='reminder')Object.assign(e,{recipient:s.valueRecipient,what:s.valueWhat,enabled:s.valueEnabled,day:isoDay(s.valueDate),hour:+s.valueHour,minute:+s.valueMinute,period:s.valuePeriod});}
 function editOtherValues(e,s){if(e.type==='other'&&e.what==='solids')Object.assign(e,{food:s.valueFood.trim(),foodId:LITTLE_DAYS_FOODS.resolve(s.valueFood),preference:s.valuePreference===undefined?e.preference??null:s.valuePreference,amount:s.valueAmount===''?null:+s.valueAmount});if(e.type==='other'&&(e.what==='tummy'||e.what==='bath'))Object.assign(e,{dur:s.valueCompleted?null:(s.valueDur===''?null:+s.valueDur),completed:!!s.valueCompleted});}
 function reminderPayload(recipient,what,date,hour,minute,period,enabled){const day=isoDay(date),h=+hour,m=+minute;if(!Number.isFinite(day)||!Number.isInteger(h)||h<1||h>12||!Number.isInteger(m)||m<0||m>59)throw new Error(t('saveFailed'));return {recipient,what,scheduledAt:localISOAt(day*1440+(h%12+(period==='PM'?12:0))*60+m),enabled:!!enabled};}
 function editForAPI(e,s){
@@ -2483,7 +2483,7 @@ async function saveDiaper(kind){
   return addEntries([{type:'diaper',kind,note:s.note||'',...(s.tex?{tex:s.tex}:{}),...(s.col?{col:s.col}:{}),t:addTime(s)}],()=>t('savedDia',kindWord(kind)),null,{detailsToast:true});
 }
 async function saveOther(s){
-  if(s.kind==='med'&&s.name?.trim()&&positive(s.dose)&&['mg','ml','tablets','drops'].includes(s.unit)&&LittleDaysAlertsUI.validMedNext(s.next)&&validEventDateTime(s)){const tm=isoDay(s.date||dayISO(0))*1440+(+s.hour%12+(s.period==='PM'?12:0))*60+(+s.minute||0),oc=s.openedSnap,untouched=Boolean(s.openedAtISO&&oc&&s.date===oc.date&&String(s.hour)===String(oc.hour)&&String(s.minute)===String(oc.minute)&&s.period===oc.period);return addEntries([{type:'med',name:s.name.trim(),dose:String(s.dose).trim(),unit:s.unit.trim(),next:LittleDaysAlertsUI.parseMedNext(s.next),t:tm,...(untouched?{time:s.openedAtISO}:{}),note:s.note||''}],()=>t('savedItem',t('medicine')));}
+  if(s.kind==='med'&&s.name?.trim()&&positive(s.dose)&&['mg','ml','tablets','drops'].includes(s.unit)&&LittleDaysCareMath.validMedNext(s.next)&&validEventDateTime(s)){const tm=isoDay(s.date||dayISO(0))*1440+(+s.hour%12+(s.period==='PM'?12:0))*60+(+s.minute||0),oc=s.openedSnap,untouched=Boolean(s.openedAtISO&&oc&&s.date===oc.date&&String(s.hour)===String(oc.hour)&&String(s.minute)===String(oc.minute)&&s.period===oc.period);return addEntries([{type:'med',name:s.name.trim(),dose:String(s.dose).trim(),unit:s.unit.trim(),next:LittleDaysCareMath.parseMedNext(s.next),t:tm,...(untouched?{time:s.openedAtISO}:{}),note:s.note||''}],()=>t('savedItem',t('medicine')));}
   if(s.kind==='temp'&&Number.isFinite(s.c)&&s.c>=0&&validEventDateTime(s)){const tm=isoDay(s.date||dayISO(0))*1440+(+s.hour%12+(s.period==='PM'?12:0))*60+(+s.minute||0);return addEntries([{type:'temp',c:s.c,t:tm,note:s.tempNote||''}],()=>t('savedItem',t('temp')));}
   if(s.kind==='growth')return saveGrowth(s);
   if(s.kind==='note'&&(s.text.trim()||s.photoFile)&&pointTimeOk(s))return addEntries([{type:'note',title:s.title||'',text:s.text.trim(),t:addTime(s)}],()=>t('savedItem',t('note')),s.photoFile||null);
@@ -2781,7 +2781,6 @@ function alertHooks(){
   return {
     lang:S.lang,prefs:S.preferences,render,
     reloadState:async()=>{const next=await LittleDaysAPI.state();applyServerData(next,true);render();},
-    saveAlertPrefs:alerts=>persistPreferences({lang:S.lang,units:unitsOf(),palette:S.pal,night:S.night,alerts}),
     toggleReminder:toggleReminderInline,
     deleteReminder:id=>removeEntry({id},null,{label:()=>t('deleted')}),
     setSheetField:(k,v)=>{if(S.sheet){S.sheet[k]=v;S.sheet.dirty=true;render();}},
@@ -3037,7 +3036,7 @@ const SAVE_VALIDATORS={
   diaper:s=>!!s.type&&pointTimeOk(s),
   appointment:s=>!!s.title?.trim()&&validEventDateTime(s)&&startMinutes(s.date,s.hour,s.minute,s.period)>nowM(),
   visit:s=>!!(s.provider||s.reason||s.observations||s.instructions||s.weightKg!==''||s.lengthCm!==''||s.headCm!=='')&&validEventDateTime(s)&&startMinutes(s.date,s.hour,s.minute,s.period)<=nowM(),
-  med:s=>!!s.name?.trim()&&positive(s.dose)&&['mg','ml','tablets','drops'].includes(s.unit)&&LittleDaysAlertsUI.validMedNext(s.next)&&validEventDateTime(s),
+  med:s=>!!s.name?.trim()&&positive(s.dose)&&['mg','ml','tablets','drops'].includes(s.unit)&&LittleDaysCareMath.validMedNext(s.next)&&validEventDateTime(s),
   temp:s=>validNumber(s.temperature)&&Number.isFinite(s.c)&&s.c>=0&&validEventDateTime(s),
   growth:s=>[s.weight,s.length,s.head].some(positive)&&[s.weight,s.length,s.head].every(v=>v===''||positive(v))&&growthDateOk(s),
   quick:s=>s.what==='solids'?!!s.food?.trim()&&(!s.amount||validNumber(s.amount))&&pointTimeOk(s):s.what==='tummy'||s.what==='bath'?s.completed?validPointTime(s,'manualDate','hour','minute','period'):validDurationRange(s,'manualDate','hour','minute','period','duration'):!!s.moment?.trim()&&pointTimeOk(s),
@@ -3049,7 +3048,7 @@ function hasUnresolvedSheet(sheet){return Object.values(S.pendingOps||{}).some(o
 function updateSaveState(s){const yes=(SAVE_VALIDATORS[s.kind]?.(s)??true)&&!S.busy&&!S.photoBusy&&(!S.pendingSheetOperation||S.retrySame===s)&&(!hasUnresolvedSheet(s)||S.retrySame===s),b=$('.sh-foot [data-act="save"]');if(b){const on=yes||b.hasAttribute('data-always');b.disabled=!on;if(on)b.removeAttribute('aria-disabled');else b.setAttribute('aria-disabled','true');}const h=$('[data-save-hint]');if(h&&(b||s.kind==='diaper')&&!b?.hasAttribute('data-always')){const msg=saveHint(s);h.hidden=!msg;h.textContent=msg;}const err=$('[data-range-err]');if(err)err.hidden=!rangeLate(s);const correctionError=document.querySelector('[data-correction-error]');if(correctionError){correctionError.hidden=validCorrection(s);correctionError.textContent=correctionHint(s);}document.querySelectorAll('[data-sheet] .sleep-start').forEach(button=>{button.disabled=!yes;});if(S.run?.side==='bottle')document.querySelectorAll('[data-sheet] [data-act="switch"],[data-sheet] [data-act="stop"]').forEach(button=>{button.disabled=!bottleAmountOk(s)||S.busy||!!S.pendingSheetOperation||hasUnresolvedSheet(s);});const eh=$('[data-early-hint]');if(eh){const msg=earlyHint(s);eh.hidden=!msg;eh.textContent=msg;}}
 function updateInput(id,value){if(id==='valueCol'){const w=$('[data-col-warn]');if(w)w.innerHTML=colWarn(value);}
   const map={appointmentTitle:'title',appointmentProvider:'provider',appointmentLocation:'location',appointmentDate:'date',appointmentNote:'note',visitProvider:'provider',visitReason:'reason',visitDate:'date',visitObservations:'observations',visitInstructions:'instructions',visitWeight:'weightKg',visitLength:'lengthCm',visitHead:'headCm',visitFollowUp:'followUpDate',editAppointmentTitle:'valueTitle',editAppointmentProvider:'valueProvider',editAppointmentLocation:'valueLocation',editObservations:'valueObservations',editInstructions:'valueInstructions',editVisitProvider:'valueProvider',editVisitReason:'valueReason',editWeightKg:'valueWeightKg',editLengthCm:'valueLengthCm',editHeadCm:'valueHeadCm',editFollowUp:'valueFollowUp',eventNote:'note',manualDate:'manualDate',manualDuration:'manualDuration',note:'text',text:'text',food:'food',amount:'amount',editFood:'valueFood',editAmount:'valueAmount',editDuration:'valueDur',duration:'duration',moment:'moment',name:'name',dose:'dose',unit:'unit',next:'next',valueNext:'valueNext',medDate:'date',tempDate:'date',temperature:'temperature',weight:'weight',length:'length',head:'head',recipient:'recipient',remindDay:'date',remindWhat:'what',reminderDate:'valueDate',tempNote:'tempNote',medNote:'note',editDay:'editDate',editNote:'editNote',editTitle:'editTitle',editRecipient:'valueRecipient',editWhat:'valueWhat',photo:'photo',valueDur:'valueDur',valueMl:'valueMl',valueLeftMl:'valueLeftMl',valueRightMl:'valueRightMl',valueTex:'valueTex',valueCol:'valueCol',valueName:'valueName',valueDose:'valueDose',valueUnit:'valueUnit',valueTemp:'valueTemp',valueKg:'valueKg',valueCm:'valueCm',valueHead:'valueHead',correctDate:'date',careStart:'careStart',careEnd:'careEnd'};const cm={appointmentHour:'hour',appointmentMinute:'minute',appointmentPeriod:'period',visitHour:'hour',visitMinute:'minute',visitPeriod:'period',medHour:'hour',medMinute:'minute',medPeriod:'period',earlyHour:'earlyHour',earlyMinute:'earlyMinute',earlyPeriod:'earlyPeriod',manualHour:'hour',manualMinute:'minute',manualPeriod:'period',manualEndHour:'endHour',manualEndMinute:'endMinute',manualEndPeriod:'endPeriod',editEndHour:'valueEndHour',editEndMinute:'valueEndMinute',editEndPeriod:'valueEndPeriod',remindHour:'hour',remindMinute:'minute',remindPeriod:'period',reminderEditHour:'valueHour',reminderEditMinute:'valueMinute',reminderEditPeriod:'valuePeriod',editHour:'hh',editMinute:'mm',editPeriod:'period',tempHour:'hour',tempMinute:'minute',tempPeriod:'period',correctHour:'hour',correctMinute:'minute',correctPeriod:'period'};S.sheet[cm[id]||map[id]||id]=value;
-  if(id==='next'||id==='valueNext'){const bad=!LittleDaysAlertsUI.validMedNext(value),wrap=$('[data-med-next-wrap]'),err=$('[data-med-next-err]');if(wrap)wrap.classList.toggle('bad',bad);if(err)err.hidden=!bad;}
+  if(id==='next'||id==='valueNext'){const bad=!LittleDaysCareMath.validMedNext(value),wrap=$('[data-med-next-wrap]'),err=$('[data-med-next-err]');if(wrap)wrap.classList.toggle('bad',bad);if(err)err.hidden=!bad;}
   // Fields update in place: a full render while typing would steal focus after the first digit.
   // Until a date or time is typed, an untouched range saves at the time of the tap.
   if(/Clock$/.test(id))readClock(id.slice(0,-5),value,{...cm,wokeHour:'wokeHour',wokeMinute:'wokeMinute',wokePeriod:'wokePeriod',sleptHour:'sleptHour',sleptMinute:'sleptMinute',sleptPeriod:'sleptPeriod'});

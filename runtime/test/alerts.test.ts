@@ -146,10 +146,7 @@ function makeFixture(opts: {
     onTakeOverSaved: (session, opId) => alerts.onWrite(session, opId),
   });
   const photos = createPhotos({ store, sessions, baseUrl: 'http://babybuddy.test' });
-  const household = createHousehold({
-    store, sessions, records,
-    alertDelivery: (userId, enabled) => alerts.deliveryFor(userId, enabled),
-  });
+  const household = createHousehold({ store, sessions, records });
   const care = createCare({ store, sessions });
   const router = createRouter({ store, records, timers, photos, household, care, alerts });
 
@@ -367,13 +364,13 @@ test('startup seeds upgraded reminders, pre-upgrade retry avoids 409, delete rem
     await f.alerts.stop();
     assert.ok(f.store.getAlertDue(`reminder:${op('30')}`));
 
-    // Subscribe phone -> retry pre-upgrade operation succeeds without 409 and returns delivery:'push'
+    // Subscribe phone -> retry pre-upgrade operation succeeds without 409; push config reports alert availability
     await reqJson(f.router, s1, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-1', keys: phoneKeys() });
     const retried = await reqJson(f.router, s1, 'POST', '/api/reminders', {
       operationId: op('30'), recipient: 'Sage', what: 'feed', scheduledAt: tomorrowISO, enabled: true,
     });
     assert.equal(retried.body.status, 'saved');
-    assert.equal(retried.body.delivery, 'push');
+    assert.equal('delivery' in retried.body, false);
 
     // Passcode is ON and NOT set -> tick must skip sending even when due
     f.setNow(Date.parse(tomorrowISO) + 1000);
@@ -385,16 +382,20 @@ test('startup seeds upgraded reminders, pre-upgrade retry avoids 409, delete rem
     assert.equal(del.body.status, 'saved');
     assert.equal(f.store.getAlertDue(`reminder:${op('30')}`), null);
 
-    // Old client saving preferences without alerts preserves saved alerts switches
-    await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
-      operationId: op('32'), lang: 'en', units: 'metric', palette: 'Sorbet', night: false,
-      alerts: { reminder: 'on', medicine: 'off', nap: 'on', feed: 'off' },
+    // Alert preferences live under /api/push/preferences (alertPrefs) and survive PATCH /api/preferences
+    const savedAlertPrefs = await reqJson(f.router, s1, 'PUT', '/api/push/preferences', {
+      reminder: 'on', medicine: 'off', nap: 'on', feed: 'off',
     });
+    assert.deepEqual(savedAlertPrefs.body.preferences, { reminder: 'on', medicine: 'off', nap: 'on', feed: 'off' });
     await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
       operationId: op('33'), lang: 'es', units: 'metric', palette: 'Sorbet', night: true,
     });
-    const savedPrefs = f.store.getSetting('user:17', 'preferences') as Record<string, unknown>;
-    assert.deepEqual(savedPrefs.alerts, { reminder: 'on', medicine: 'off', nap: 'on', feed: 'off' });
+    const cfgAfter = await reqJson(f.router, s1, 'GET', '/api/push/config');
+    assert.deepEqual(cfgAfter.body.preferences, { reminder: 'on', medicine: 'off', nap: 'on', feed: 'off' });
+    await assert.rejects(
+      () => reqJson(f.router, s1, 'PUT', '/api/push/preferences', { unknown: 'on' }),
+      (err: unknown) => err instanceof HttpError && err.status === 400,
+    );
   } finally { f.store.close(); }
 });
 
@@ -406,9 +407,8 @@ test('boundary rules schedule morning nap and feed alerts at 6:50 AM and read-on
   try {
     const s1 = await f.makeSession('Sage');
     await reqJson(f.router, s1, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-1', keys: phoneKeys() });
-    await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
-      operationId: op('40'), lang: 'en', units: 'metric', palette: 'Sorbet', night: false,
-      alerts: { reminder: 'on', medicine: 'on', nap: 'on', feed: 'on' },
+    await reqJson(f.router, s1, 'PUT', '/api/push/preferences', {
+      reminder: 'on', medicine: 'on', nap: 'on', feed: 'on',
     });
 
     // Seed 9 daytime wake->nap gaps (~120 min each) and 9 daytime feed gaps (~120 min each) in last 5 days,
@@ -706,9 +706,8 @@ test('resource classification covers update/delete/split/takeOverStops, recovere
     const s1 = await f.makeSession('Sage');
     const s2 = await f.makeSession('Rowan');
     await reqJson(f.router, s1, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-1', keys: phoneKeys() });
-    await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
-      operationId: op('80'), lang: 'en', units: 'metric', palette: 'Sorbet', night: false,
-      alerts: { reminder: 'on', medicine: 'on', nap: 'on', feed: 'on' },
+    await reqJson(f.router, s1, 'PUT', '/api/push/preferences', {
+      reminder: 'on', medicine: 'on', nap: 'on', feed: 'on',
     });
     await f.alerts.flush();
 
@@ -795,6 +794,120 @@ test('resource classification covers update/delete/split/takeOverStops, recovere
     f.sentPushes.length = 0;
     await f.alerts.tick();
     assert.equal(f.sentPushes.filter(p => p.url === 'https://web.push.apple.com/rowan-removed').length, 1, 'configured account receives the same reminder');
+  } finally { f.store.close(); }
+});
+
+// Failure case: remote Baby Buddy medicine time edit mutates records' event_metadata or fails to send at the rescheduled time, or legacy preferences.alerts is lost on upgrade.
+test('remote medicine time edit reschedules without mutating event_metadata, and startup migrates legacy preferences.alerts', async () => {
+  const f = makeFixture({ nowMs: Date.parse('2026-11-23T16:00:00.000Z') });
+  try {
+    const s1 = await f.makeSession('Sage');
+    // Seed legacy preferences.alerts before start() -> start() migrates to alertPrefs so PATCH /api/preferences preserves switches
+    f.store.putSetting('user:17', 'preferences', {
+      lang: 'en', units: 'metric', palette: 'Sorbet', night: false,
+      alerts: { reminder: 'on', medicine: 'on', nap: 'on', feed: 'off' },
+    });
+    f.alerts.start();
+    await f.alerts.stop();
+    await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
+      operationId: op('95'), lang: 'en', units: 'us', palette: 'Sorbet', night: true,
+    });
+    const migrated = await reqJson(f.router, s1, 'GET', '/api/push/config');
+    assert.deepEqual(migrated.body.preferences, { reminder: 'on', medicine: 'on', nap: 'on', feed: 'off' });
+
+    await reqJson(f.router, s1, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-override', keys: phoneKeys() });
+    const origDose = '2026-11-23T14:00:00.000Z';
+    const created = await reqJson(f.router, s1, 'POST', '/api/events', {
+      operationId: op('96'),
+      event: { type: 'med', name: 'Vitamin D', dose: '400', unit: 'drops', next: 2, time: origDose },
+    });
+    const medId = String(created.body.id);
+    const bbId = medId.split(':')[1];
+    assert.equal(f.store.getAlertDue(medId)?.dueAt, Date.parse('2026-11-23T16:00:00.000Z'));
+
+    // Edit dose time directly in Baby Buddy (1 hour later -> due at 17:00Z, not 16:00Z)
+    f.bb.medication.find(r => String(r.id) === bbId)!.time = '2026-11-23T15:00:00.000Z';
+    await f.alerts.tick();
+    assert.equal(f.sentPushes.length, 0, 'moved dose must cancel early send');
+    assert.equal(f.store.getAlertDue(medId)?.dueAt, Date.parse('2026-11-23T17:00:00.000Z'), 'alerts_due must reschedule to Baby Buddy time');
+    // records' event_metadata MUST remain untouched by alerts
+    const meta = f.store.getEventMetadata('medication', bbId)?.metadata as Record<string, unknown>;
+    assert.equal(meta.doseTimeISO, origDose, 'alerts must never mutate event_metadata');
+
+    // Restart preserves the rescheduled time, and advancing to 17:00Z dispatches cleanly
+    f.alerts.start();
+    await f.alerts.stop();
+    assert.equal(f.store.getAlertDue(medId)?.dueAt, Date.parse('2026-11-23T17:00:00.000Z'));
+    f.setNow(Date.parse('2026-11-23T17:00:00.000Z'));
+    await f.alerts.tick();
+    assert.equal(f.sentPushes.length, 1, 'rescheduled alert must pass local recheck and send at new time');
+
+    // A later Little Days PATCH setting the time BACK to origDose clears the Baby Buddy override (regression: round-1 finding 2)
+    f.setNow(Date.parse('2026-11-23T15:30:00.000Z'));
+    await reqJson(f.router, s1, 'PATCH', `/api/events/${encodeURIComponent(medId)}`, {
+      operationId: op('97'),
+      event: { type: 'med', name: 'Vitamin D', dose: '400', unit: 'drops', next: 2, time: origDose },
+    });
+    assert.equal(f.store.getAlertDue(medId)?.dueAt, Date.parse('2026-11-23T16:00:00.000Z'), 'reverting dose time to original value must clear stale override');
+
+    // A later Little Days PATCH to a brand-new time also updates cleanly
+    await reqJson(f.router, s1, 'PATCH', `/api/events/${encodeURIComponent(medId)}`, {
+      operationId: op('98'),
+      event: { type: 'med', name: 'Vitamin D', dose: '400', unit: 'drops', next: 4, time: '2026-11-23T16:30:00.000Z' },
+    });
+    assert.equal(f.store.getAlertDue(medId)?.dueAt, Date.parse('2026-11-23T20:30:00.000Z'));
+  } finally { f.store.close(); }
+});
+
+// Failure case: pre-upgrade tab sending PATCH /api/preferences with alerts loses switch writes, accepts invalid alerts with partial write, or gets 409/clobbers on idempotent retry.
+test('pre-upgrade PATCH /api/preferences bridges alerts safely and avoids 409 or clobber on retry', async () => {
+  const f = makeFixture({ nowMs: Date.parse('2026-11-23T16:00:00.000Z') });
+  try {
+    const s1 = await f.makeSession('Sage');
+    // Seed a pre-upgrade saved operation whose stored requestBody contains legacy alerts
+    f.store.beginOperation({
+      id: op('99'),
+      adult: 'Sage',
+      resource: 'preferences',
+      intent: { action: 'set-preferences' },
+      requestBody: {
+        lang: 'en', units: 'metric', palette: 'Sorbet', night: false,
+        alerts: { reminder: 'on', medicine: 'on', nap: 'on', feed: 'off' },
+      },
+      metadata: {},
+    });
+    f.store.finishOperation(op('99'), 'saved', 'preferences:17');
+    await reqJson(f.router, s1, 'PUT', '/api/push/preferences', { nap: 'off', feed: 'on' });
+
+    // Retrying the pre-upgrade operationId must NOT 409 and must NOT clobber newer alertPrefs
+    const retry = await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
+      operationId: op('99'), lang: 'en', units: 'metric', palette: 'Sorbet', night: false,
+      alerts: { reminder: 'on', medicine: 'on', nap: 'on', feed: 'off' },
+    });
+    assert.equal(retry.body.status, 'saved');
+    const afterRetry = await reqJson(f.router, s1, 'GET', '/api/push/config');
+    assert.deepEqual(afterRetry.body.preferences, { reminder: 'on', medicine: 'on', nap: 'off', feed: 'on' });
+
+    // Invalid alerts on a new PATCH /api/preferences rejects with 400 and does NOT write display prefs
+    await assert.rejects(
+      () => reqJson(f.router, s1, 'PATCH', '/api/preferences', {
+        operationId: op('9a'), lang: 'es', units: 'us', palette: 'Sorbet', night: true,
+        alerts: { nap: 'invalid' },
+      }),
+      (err: unknown) => err instanceof HttpError && err.status === 400,
+    );
+    assert.equal(f.store.getOperation(op('9a')), null, 'rejected alerts must not record a preferences op');
+
+    // Valid alerts on a new pre-upgrade PATCH /api/preferences updates alertPrefs while household stores no alerts key
+    const bridged = await reqJson(f.router, s1, 'PATCH', '/api/preferences', {
+      operationId: op('9b'), lang: 'es', units: 'us', palette: 'Sorbet', night: true,
+      alerts: { reminder: 'off', medicine: 'on', nap: 'on', feed: 'on' },
+    });
+    assert.equal(bridged.body.status, 'saved');
+    const afterBridge = await reqJson(f.router, s1, 'GET', '/api/push/config');
+    assert.deepEqual(afterBridge.body.preferences, { reminder: 'off', medicine: 'on', nap: 'on', feed: 'on' });
+    const storedDisplay = f.store.getSetting('user:17', 'preferences') as Record<string, unknown>;
+    assert.equal('alerts' in storedDisplay, false, 'household preferences must not persist alerts key');
   } finally { f.store.close(); }
 });
 

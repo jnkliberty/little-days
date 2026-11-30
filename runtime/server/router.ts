@@ -47,7 +47,7 @@ export function createRouter({store, records, timers, photos, household, care, a
   const handle: DomainHandler = async (req, res, url, session) => {
     const path = url.pathname, method = req.method;
     if (path === '/api/push/config' && method === 'GET') {
-      return json(res, 200, alerts ? alerts.config(session) : { available: false, vapidPublicKey: null, sessionSubscribed: false, thisSessionSelected: false, adultSubscribed: false, authError: false });
+      return json(res, 200, alerts ? alerts.config(session) : { available: false, vapidPublicKey: null, sessionSubscribed: false, thisSessionSelected: false, adultSubscribed: false, authError: false, preferences: { reminder: 'on', medicine: 'on', nap: 'off', feed: 'off' } });
     }
     if (path === '/api/push/subscribe' && method === 'POST') {
       if (!alerts) throw new HttpError(503, 'Alerts are not available on this server.');
@@ -56,6 +56,10 @@ export function createRouter({store, records, timers, photos, household, care, a
     if (path === '/api/push/unsubscribe' && method === 'POST') {
       if (!alerts) throw new HttpError(503, 'Alerts are not available on this server.');
       return json(res, 200, alerts.unsubscribe(session, await jsonBody(req)));
+    }
+    if (path === '/api/push/preferences' && method === 'PUT') {
+      if (!alerts) throw new HttpError(503, 'Alerts are not available on this server.');
+      return json(res, 200, alerts.savePreferences(session, await jsonBody(req)));
     }
     if (path === '/api/care-passages' || path === '/api/cries' || path.startsWith('/api/cries/')) return (cryRoutes ??= createCries({store})).handle(req, res, url, session);
     if (path === '/api/development' && method === 'POST') {
@@ -107,7 +111,15 @@ export function createRouter({store, records, timers, photos, household, care, a
     if (path === '/api/children' && method === 'POST') return records.createChild(session, data);
     if (path === '/api/events' && method === 'POST') return timers.createEvent(session, data as any);
     if (path === '/api/timers' && method === 'POST') return timers.start(session, data as any);
-    if (path === '/api/preferences' && method === 'PATCH') return household.savePreference(session, data);
+    if (path === '/api/preferences' && method === 'PATCH') {
+      if (data.alerts !== undefined && alerts) alerts.validatePreferences(data.alerts);
+      const existed = typeof data.operationId === 'string' && store.getOperation(data.operationId) !== null;
+      const saved = household.savePreference(session, data);
+      if (data.alerts !== undefined && alerts && !existed && saved.status === 'saved') {
+        alerts.savePreferences(session, data.alerts);
+      }
+      return saved;
+    }
     if (path === '/api/duty' && method === 'POST') return household.saveDuty(session, data);
     if (path === '/api/reminders' && method === 'POST') return household.saveReminder(session, data);
     const reminder = /^\/api\/reminders\/([^/]+)$/.exec(path);

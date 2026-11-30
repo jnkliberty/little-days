@@ -210,6 +210,14 @@ export function openStore(path: string) {
     liveSessionHashesForUser(userId: number, nowMs = Date.now()): string[] {
       return (db.prepare('SELECT id_hash FROM sessions WHERE babybuddy_user_id = ? AND expires_at > ?').all(userId, nowMs) as { id_hash: string }[]).map(row => row.id_hash);
     },
+    deleteExpiredSessions(nowMs: number): number {
+      return Number(db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowMs).changes);
+    },
+    listLiveSessionsForUser(userId: number, nowMs = Date.now()): { idHash: string; adult: string; expiresAt: number }[] {
+      const rows = db.prepare('SELECT id_hash, adult, expires_at FROM sessions WHERE babybuddy_user_id = ? AND expires_at > ? ORDER BY expires_at DESC')
+        .all(userId, nowMs) as Record<string, unknown>[];
+      return rows.map(row => ({ idHash: String(row.id_hash), adult: String(row.adult), expiresAt: Number(row.expires_at) }));
+    },
     deleteSession(sessionId: string): void {
       db.prepare('DELETE FROM sessions WHERE id_hash = ?').run(hashSecret(sessionId));
     },

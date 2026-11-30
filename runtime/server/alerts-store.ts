@@ -87,14 +87,6 @@ function decodeDelivery(row: Record<string, unknown> | undefined): AlertDelivery
 
 export function createAlertStore(db: DatabaseSync) {
   return {
-    deleteExpiredSessions(nowMs: number): number {
-      return Number(db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowMs).changes);
-    },
-    listLiveSessionsForUser(userId: number, nowMs = Date.now()): { idHash: string; adult: string; expiresAt: number }[] {
-      const rows = db.prepare('SELECT id_hash, adult, expires_at FROM sessions WHERE babybuddy_user_id = ? AND expires_at > ? ORDER BY expires_at DESC')
-        .all(userId, nowMs) as Record<string, unknown>[];
-      return rows.map(row => ({ idHash: String(row.id_hash), adult: String(row.adult), expiresAt: Number(row.expires_at) }));
-    },
     listSettingsByKey(key: string): { scope: string; value: unknown }[] {
       const rows = db.prepare('SELECT scope, value_json FROM settings WHERE key = ?').all(key) as Record<string, unknown>[];
       return rows.map(row => ({ scope: String(row.scope), value: parseJson(String(row.value_json)) }));

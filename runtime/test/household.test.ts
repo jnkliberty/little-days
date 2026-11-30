@@ -71,7 +71,7 @@ test('duty and reminders require known adults, deduplicate, and limit opt-in to 
     assert.throws(() => household.saveDuty(adult, { ...duty, who: 'Unknown' }), (error: unknown) => error instanceof HttpError && error.status === 400);
     const saved = household.saveReminder(adult, { ...reminder, operationId: op('05') });
     assert.equal(saved.status, 'saved');
-    assert.equal((saved as { delivery: string }).delivery, 'unavailable');
+    assert.equal('delivery' in saved, false);
     assert.equal(household.saveReminder(adult, { ...reminder, operationId: op('05') }).status, 'saved');
     const savedId = (saved as {id: string}).id;
     assert.equal(savedId, 'reminder:00000000-0000-4000-8000-000000000005');
@@ -81,7 +81,7 @@ test('duty and reminders require known adults, deduplicate, and limit opt-in to 
     assert.equal(state.duty, 'Rowan');
     assert.equal((state.dutyHistory as unknown[]).length, 1);
     assert.equal((state.people as {name: string; onDuty: boolean}[]).find(person => person.name === 'Rowan')?.onDuty, true);
-    assert.equal((state.reminders as {delivery: string}[])[0].delivery, 'unavailable');
+    assert.equal('delivery' in (state.reminders as Record<string, unknown>[])[0], false);
     assert.equal((state.entries as {type: string}[]).filter(entry => entry.type === 'reminder').length, 1);
   } finally { store.close(); }
 });

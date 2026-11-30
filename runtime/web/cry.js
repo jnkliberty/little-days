@@ -69,11 +69,16 @@
      'stopped' {reason}                    the queue ended: 410 (reason 'cry-deleted'), or q.stop (no strip: the screen is gone or the clip is deleted)
 */
 globalThis.LittleDaysCryLog = (() => {
-  const DAY = 1440, WINDOW = 7 * DAY, DAY_FROM = 7 * 60, NIGHT_FROM = 19 * 60, MIN_GAPS = 5;
-  const TYPES = ['feed', 'sleep', 'diaper'];
+  const MIN_GAPS = 5;
   const finite = Number.isFinite;
-  const partOf = minute => { const m = ((minute % DAY) + DAY) % DAY; return m >= DAY_FROM && m < NIGHT_FROM ? 'day' : 'night'; };
-  const sleepEnd = entry => finite(entry.tEnd) ? entry.tEnd : entry.t + entry.dur;
+  const math = () => globalThis.LittleDaysCareMath;
+  const partOf = minute => math().partOf(minute);
+  const feedPoints = (entries, now) => math().feedPoints(entries, now);
+  const sleepPoints = (entries, now) => math().sleepPoints(entries, now);
+  const gapsOf = (points, now, part) => math().gapsOf(points, now, part);
+  const missingDays = (held, todayISO) => math().missingDays(held, todayISO);
+  const isComplete = (held, todayISO) => math().isComplete(held, todayISO);
+  const ageDaysOf = (birthISO, todayISO) => math().ageDaysOf(birthISO, todayISO);
 
   function median(gaps) {
     if (gaps.length < MIN_GAPS) return null;
@@ -82,44 +87,12 @@ globalThis.LittleDaysCryLog = (() => {
   }
   const aboutUsual = (since, usual) => finite(since) && finite(usual) && usual > 0 && Math.abs(since - usual) * 10 <= usual;
 
-  // ---- The records of each care type as points {start, end, ...}, oldest first ----
-
-  function feedPoints(entries, now) {
-    const sessions = new Map();
-    entries.forEach((entry, index) => {
-      if (!entry || (entry.type !== 'feed' && entry.type !== 'bottle') || !finite(entry.t) || entry.t > now) return;
-      const key = entry.sid ? `session:${entry.sid}` : `entry:${entry.id ?? index}`;
-      sessions.set(key, [...(sessions.get(key) || []), entry]);
-    });
-    return [...sessions.values()].map(parts => {
-      const start = Math.min(...parts.map(p => p.t)), bottles = parts.filter(p => p.type === 'bottle');
-      // A bottle with a unit that is not ml (the server says 'unknown' when it cannot tell) stays a feed; only its amount is left out.
-      const ml = bottles.reduce((sum, p) => sum + (finite(p.ml) && p.ml > 0 && (p.unit === undefined || p.unit === 'ml') ? p.ml : 0), 0);
-      const kind = bottles.length === 0 ? 'breast' : bottles.length === parts.length ? 'bottle' : 'mixed';
-      return {start, end: start, kind, ml: ml > 0 ? ml : null};
-    }).sort((a, b) => a.start - b.start);
-  }
-
-  function sleepPoints(entries, now) {
-    return entries
-      .filter(e => e && e.type === 'sleep' && !e.live && finite(e.t) && finite(e.dur) && e.dur > 0 && sleepEnd(e) <= now)
-      .map(e => ({start: e.t, end: sleepEnd(e)})).sort((a, b) => a.start - b.start);
-  }
+  // ---- Diaper points (feed and sleep points live in web/care-math.js) ----
 
   const KINDS = {W: 'wet', D: 'dirty', B: 'both'};
   function diaperPoints(entries, now) {
     return entries.filter(e => e && e.type === 'diaper' && finite(e.t) && e.t <= now)
       .map(e => ({start: e.t, end: e.t, kind: KINDS[e.kind] ?? null})).sort((a, b) => a.start - b.start);
-  }
-
-  // The gaps (minutes) that end in `part` and have both records inside the 7 days. Feed: start to next start. Sleep: end to next start.
-  function gapsOf(points, now, part) {
-    const from = now - WINDOW, out = [];
-    for (let i = 1; i < points.length; i++) {
-      const before = points[i - 1], after = points[i], gap = after.start - before.end;
-      if (before.start >= from && gap > 0 && partOf(after.start) === part) out.push(gap);
-    }
-    return out;
   }
 
   function rowOf(type, points, now, part, running) {
@@ -166,19 +139,7 @@ globalThis.LittleDaysCryLog = (() => {
     };
   }
 
-  const isoOf = ms => new Date(ms).toISOString().slice(0, 10);
-  const dayMs = iso => /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? Date.parse(`${iso}T00:00:00Z`) : NaN;
-  function missingDays(held, todayISO) {
-    const today = dayMs(todayISO), out = [];
-    if (!finite(today)) return out;
-    for (let back = 7; back >= 2; back--) { const day = isoOf(today - back * DAY * 60000); if (!held || !held.has(day)) out.push(day); }
-    return out;
-  }
-  const isComplete = (held, todayISO) => finite(dayMs(todayISO)) && missingDays(held, todayISO).length === 0;
-  function ageDaysOf(birthISO, todayISO) {
-    const days = Math.round((dayMs(todayISO) - dayMs(birthISO)) / (DAY * 60000));
-    return finite(days) && days >= 0 ? days : null;
-  }
+  // missingDays, isComplete and ageDaysOf come from web/care-math.js (delegated above).
 
   // ---- The queue of one tap ----
 

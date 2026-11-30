@@ -53,6 +53,10 @@ window.LittleDaysAlertsUI = (() => {
       'Could not turn off alerts on this phone. Try again.',
       'No se pudieron desactivar las alertas en este teléfono. Inténtelo de nuevo.',
     ],
+    prefsFailed: [
+      'Could not save alert settings. Try again.',
+      'No se pudieron guardar los ajustes de alertas. Inténtelo de nuevo.',
+    ],
     on: ['On', 'Sí'],
     off: ['Off', 'No'],
     swReminder: ['Saved reminders', 'Recordatorios guardados'],
@@ -237,6 +241,22 @@ window.LittleDaysAlertsUI = (() => {
     }
   }
 
+  async function setSwitch(key, val, lang, render) {
+    if (state.busy) return;
+    state.error = '';
+    state.busy = true;
+    render();
+    try {
+      state.config = await LittleDaysAPI.pushPreferences({ [key]: val });
+      state.error = '';
+    } catch (error) {
+      state.error = error?.message || L(lang, 'prefsFailed');
+    } finally {
+      state.busy = false;
+      render();
+    }
+  }
+
   async function unsubscribeOnLogout() {
     try {
       const sub = await currentBrowserSubscription();
@@ -249,8 +269,10 @@ window.LittleDaysAlertsUI = (() => {
   }
 
   function alertPrefValue(prefs, key) {
-    const val = prefs?.alerts?.[key];
-    return val === 'on' || val === 'off' ? val : DEFAULT_SWITCHES[key];
+    const own = state.config?.preferences?.[key];
+    if (own === 'on' || own === 'off') return own;
+    const legacy = prefs?.alerts?.[key];
+    return legacy === 'on' || legacy === 'off' ? legacy : DEFAULT_SWITCHES[key];
   }
 
   function switchRowsHTML({ lang, prefs, resourceAllowed, glyph, esc }) {
@@ -305,17 +327,8 @@ window.LittleDaysAlertsUI = (() => {
     return `<section class="day" data-alerts-settings><h2>${ctx.esc(L(ctx.lang, 'alertsHeading'))}</h2><div class="card al-card">${settingsBodyHTML(ctx)}</div></section>`;
   }
 
-  function validMedNext(val) {
-    if (val == null || String(val).trim() === '') return true;
-    const n = Number(String(val).trim().replace(',', '.'));
-    return Number.isFinite(n) && n >= 0.1 && n <= 168;
-  }
-
-  function parseMedNext(val) {
-    if (val == null || String(val).trim() === '') return null;
-    const n = Number(String(val).trim().replace(',', '.'));
-    return Number.isFinite(n) && n >= 0.1 && n <= 168 ? n : null;
-  }
+  const validMedNext = val => globalThis.LittleDaysCareMath.validMedNext(val);
+  const parseMedNext = val => globalThis.LittleDaysCareMath.parseMedNext(val);
 
   function medNextFieldHTML({ id, value, lang, glyph, esc }) {
     const str = value == null ? '' : String(value);
@@ -406,8 +419,7 @@ window.LittleDaysAlertsUI = (() => {
     if (action === 'alerts-switch') {
       const [key, val] = String(arg || '').split(':');
       if (['reminder', 'medicine', 'nap', 'feed'].includes(key) && (val === 'on' || val === 'off')) {
-        const nextAlerts = { ...DEFAULT_SWITCHES, ...(hooks.prefs?.alerts || {}), [key]: val };
-        void hooks.saveAlertPrefs(nextAlerts);
+        void setSwitch(key, val, hooks.lang, hooks.render);
       }
       return true;
     }
