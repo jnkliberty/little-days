@@ -21,12 +21,20 @@ const W = {
   chartFeedsAvg: [v => `${v} feeds`, v => `${v} tomas`],
   chartSleepAvg: [v => `${v} of sleep`, v => `${v} de sueño`],
   chartBottleSub: [v => `${v} from the bottle`, v => `${v} de biberón`],
+  chartBottleBreastSub: [v => `${v} breast milk (bottle)`, v => `${v} leche materna (biberón)`],
+  chartBottleFormulaSub: [v => `${v} formula (bottle)`, v => `${v} fórmula (biberón)`],
+  chartBottleMixedSub: [(b, f) => `${b} breast milk · ${f} formula`, (b, f) => `${b} leche materna · ${f} fórmula`],
   chartLongestSub: [v => `Longest sleep ${v}`, v => `Sueño más largo ${v}`],
   chartDiaperAvg: [(w,d) => `Wet ${w} · Dirty ${d}`, (w,d) => `Pipí ${w} · Popó ${d}`],
   chartDuration: [(h,m) => h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`, (h,m) => h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`],
   chartToday: ['Today so far', 'Hoy hasta ahora'],
   chartDay: ['Day', 'Día'], chartNaps: ['Naps', 'Siestas'], chartNightShort: ['Night', 'Noche'],
-  chartFeedTip: [(n,b,k) => `${n} ${n===1?'feed':'feeds'}. Breast ${b}, bottle ${k}`, (n,b,k) => `${n} ${n===1?'toma':'tomas'}. Pecho ${b}, biberón ${k}`],
+  chartFeedTip: [(n, parts) => `${n} ${n===1?'feed':'feeds'}${parts?`. ${parts}`:''}`, (n, parts) => `${n} ${n===1?'toma':'tomas'}${parts?`. ${parts}`:''}`],
+  nursing: ['Nursing', 'Pecho'],
+  breastMilkBottle: ['Breast milk (bottle)', 'Biberón (leche materna)'],
+  breastMilkBottleInline: ['breast milk bottle', 'biberón de leche materna'],
+  feedTotalBreast: [v => `${v} breast milk`, v => `${v} leche materna`],
+  feedTotalFormula: [v => `${v} formula`, v => `${v} fórmula`],
   chartSleepTip: [(total,night,nap) => `${total}. Night ${night}, naps ${nap}`, (total,night,nap) => `${total}. Noche ${night}, siestas ${nap}`],
   chartWetTip: [n => `${n} wet ${n===1?'diaper':'diapers'}`, n => `${n} ${n===1?'pañal':'pañales'} con pipí`],
   chartDirtyTip: [n => `${n} dirty ${n===1?'diaper':'diapers'}`, n => `${n} ${n===1?'pañal':'pañales'} con popó`],
@@ -74,7 +82,7 @@ const W = {
   onDuty: [name => `${name} is on duty`, name => `${name} está en turno`],
   feedStarted: [(time,name) => `Started ${time} by ${name}`, (time,name) => `Inició a las ${time} con ${name}`],
   usualGap: [gap => `Usual gap ${gap}`, gap => `Intervalo habitual ${gap}`],
-  tabHome: ['Home', 'Inicio'], tabLog: ['Timeline', 'Historial'], tabCharts: ['Charts', 'Gráficas'], tabPhotos: ['Photos', 'Fotos'],
+  tabHome: ['Home', 'Inicio'], tabLog: ['Timeline', 'Historial'], tabCharts: ['Charts', 'Gráficas'], tabPhotos: ['Photos', 'Fotos'], tabMore: ['More', 'Más'],
   developmentNote: ['General information, not a developmental screening. If you have concerns or your baby loses a skill, talk with your doctor.', 'Información general, no es una evaluación del desarrollo. Si algo le preocupa o su bebé pierde una habilidad, hable con su médico.'], tabsAria: ['Sections', 'Secciones'], language:['Language','Idioma'], loginRequired:['Choose a household member.','Elija a una persona de la familia.'], loginFailed:['Selection failed. Choose a household member.','No se pudo elegir. Seleccione a una persona de la familia.'],signInEnded:['Your sign-in ended. Enter the household passcode.','Su sesión terminó. Escriba el código de la casa.'],passcodeTitle:['Household passcode','Código de la casa'],passcodeLabel:['Passcode','Código'],passcodeWrong:['That passcode is not right.','Ese código no es correcto.'],passcodeAgain:['Sign-in failed. Enter the household passcode again.','No se pudo entrar. Escriba el código de la casa otra vez.'], signInEndedPick:['Your sign-in ended. Choose your name.','Su sesión terminó. Elija su nombre.'], pickAgain:['Sign-in failed. Choose your name again.','No se pudo entrar. Elija su nombre otra vez.'],passcodeWait:['Too many wrong passcodes. Try again in 15 minutes.','Demasiados códigos incorrectos. Inténtelo de nuevo en 15 minutos.'],passcodeNotSet:['This app has no passcode yet. Ask the person who set it up.','Esta app aún no tiene código. Pregunte a quien la instaló.'],saveAgain:['Signed in. Your last change was not saved. Try it again.','Sesión iniciada. Su último cambio no se guardó. Inténtelo otra vez.'], setupTitle:['Add your baby','Agregue a su bebé'], firstName:['Baby’s first name','Nombre de la bebé'], birthDate:['Birth date (required)','Fecha de nacimiento (obligatoria)'], dueDate:['Due date (optional)','Fecha prevista de parto (opcional)'], saveChild:['Save baby','Guardar bebé'],
   setupInvalid:['Enter the baby’s first name and a birth date from the last 3 years.','Escriba el nombre del bebé y una fecha de nacimiento de los últimos 3 años.'],
   stopPending:['Stopped. Tap Undo to keep the timer running.','Detenido. Toque Deshacer para seguir con el temporizador.'],
@@ -131,7 +139,11 @@ const W = {
   confirmT: ['Change timer', 'Temporizador'], confirmGo: ['Change', 'Cambiar'],
   confirmBody: [n => `${n} started this timer. Change it?`, n => `${n} inició este temporizador. ¿Quiere cambiarlo?`],
   correctRange:['End must be after the start, within 24 hours, and no later than now.','El fin debe ser posterior al inicio, dentro de las 24 horas y no después de ahora.'],correctTitle:['Correct timer end','Corregir fin del temporizador'],correctHelp:['Choose the actual end time. It must be before now and within 24 hours of the start.','Elija la hora real de fin. Debe ser anterior a ahora y dentro de las 24 horas desde el inicio.'],startDate:['Start date','Fecha de inicio'],startTime:['Start time','Hora de inicio'],endTime:['End time','Hora de fin'],lengthIs:[v=>`Length: ${v}`,v=>`Duración: ${v}`],hintEnd:['Enter an end time after the start time.','Escriba una hora de fin posterior a la de inicio.'],hintTime:['Enter a time that has passed, like 9:30.','Escriba una hora que ya pasó, como 9:30.'],hintClock:['Enter a time like 9:30.','Escriba una hora como 9:30.'],hintEarlier:['Choose a time in the last 12 hours.','Elija una hora de las últimas 12 horas.'],startedEarlier:['Started earlier?','¿Empezó antes?'],changeStart:['Change start','Cambiar inicio'],saveStart:['Save start','Guardar inicio'],startChanged:[time=>`Start changed to ${time}.`,time=>`Inicio cambiado a las ${time}`],invalidDuration:['The start time plus the duration must be now or earlier.','La hora de inicio más la duración debe ser ahora o antes.'],hintMedName:['Enter the medicine name to save.','Escriba el nombre del medicamento para guardar.'],hintDose:['Enter the dose to save.','Escriba la dosis para guardar.'],hintUnit:['Choose a unit to save.','Elija una unidad para guardar.'],invalidRange:['The end time must be now or earlier.','La hora de fin debe ser ahora o antes.'],saveNotConfirmed:['Save not confirmed. Check again.','No se confirmó el guardado. Revise de nuevo.'],checkAgain:['Check again','Revisar de nuevo'],photoRetry:['Select the same photo to retry this save.','Seleccione la misma foto para reintentar este guardado.'],reviewConflict:['This entry changed elsewhere. Review it before saving again.','Este registro cambió en otro lugar. Revíselo antes de guardarlo de nuevo.'],
-  today: ['Today', 'Hoy'], yesterday: ['Yesterday', 'Ayer'], empty: ['Nothing logged yet.', 'Todavía no hay registros.'], now: ['Now', 'Ahora'], notSet: ['Not set', 'Sin indicar'], running: ['running', 'en curso'],
+  today: ['Today', 'Hoy'], yesterday: ['Yesterday', 'Ayer'], empty: ['Nothing logged yet.', 'Todavía no hay registros.'], now: ['Now', 'Ahora'], notSet: ['Not set', 'Sin indicar'], running: ['running', 'en curso'], unknownUnit: ['unit unknown', 'unidad desconocida'],
+  switchNextFailed: ['First side saved. Check running timers and start the next side manually.', 'Se guardó el primer lado. Revise los temporizadores activos e inicie el siguiente lado manualmente.'],
+  switchNextAmbiguous: ['First side saved. More than one matching timer is running in Baby Buddy. Check running timers before starting another.', 'Se guardó el primer lado. Hay más de un temporizador activo en Baby Buddy. Revise los temporizadores antes de iniciar otro.'],
+  partialSavedTitle: ['Saved part of this entry', 'Se guardó una parte'],
+  partialGrowthSaved: [(saved, err) => `${saved} saved. ${err}`, (saved, err) => `Se guardó ${saved}. ${err}`],
   napW: ['Nap', 'Siesta'], slept: ['Slept', 'Durmió'], of: [(n, m) => `${n} of ${m}`, (n, m) => `${n} de ${m}`],
   photoPosition: [(i,n) => `Photo ${i} of ${n}`, (i,n) => `Foto ${i} de ${n}`],
   readCaption: ['Read full caption','Leer la descripción completa'],
@@ -196,7 +208,8 @@ function canStartTimer(){return resourceAllowed('timers','add')&&resourceAllowed
 const replyOrder={shared:0,days:new Map()};
 let homeReads=new Set(),homeDays=new Map(),homeReadAttempts=new Map(),homeReading=null,homeGrowthAt=0,homeGrowthDay='',homeScope=0,growthPending=0;
 const stateOwner=me=>String(typeof me==='object'?(me?.id||personName(me)):personName(me));
-const hasNewIdentity=state=>stateOwner(state.me)!==meKey()||String(state.child?.id||'')!==String(S.child?.id||'')||state.child?.birthDate!==S.child?.birthDate;
+const hasNewAccountOrChild=state=>stateOwner(state.me)!==meKey()||String(state.child?.id||'')!==String(S.child?.id||'');
+const hasNewIdentity=state=>hasNewAccountOrChild(state)||state.child?.birthDate!==S.child?.birthDate;
 const views=permissions=>['children','feedings','changes','sleep','weight','height','tummy-times','notes'].map(name=>permissions?.resources?.[name]?.view===true).join();
 function resetHomeEvidence(){
   homeScope++;homeReads=new Set();homeDays=new Map();homeReadAttempts=new Map();homeReading=null;homeGrowthAt=0;homeGrowthDay='';
@@ -206,10 +219,35 @@ function shiftEntry(entry,offset){
     ...(Number.isFinite(entry.tEnd)?{tEnd:entry.tEnd+offset}:{}),
     ...(entry.shift?{shift:{...entry.shift,at:entry.shift.at+offset}}:{})};
 }
+const entryAxis=new WeakMap();
+function setEntries(list,day=S.entryDate||todayISO()){
+  S.entries=list;S.entryDate=day;entryAxis.set(list,day);
+}
 function datedEntries(today){
-  if(!S.entryDate||S.entryDate===today)return S.entries;
-  const offset=isoDay(S.entryDate,today)*1440;
+  const axisDay=entryAxis.get(S.entries);
+  if(!axisDay||axisDay===today)return S.entries;
+  const offset=isoDay(axisDay,today)*1440;
   return S.entries.map(entry=>shiftEntry(entry,offset));
+}
+function rebaseTimer(timer,today,offset){
+  if(!timer||!Number.isFinite(timer.t0))return timer;
+  const inst=Date.parse(timer.startedAt||''),start=Number.isFinite(inst)?localClock(timer.startedAt):null;
+  const t0=start?isoDay(start.date,today)*1440+start.hour24*60+ +start.minute+Math.floor(((inst%60000)+60000)%60000/1000)/60:timer.t0+offset;
+  return {...timer,t0};
+}
+function syncDayAxis(today=todayISO()){
+  const axisDay=entryAxis.get(S.entries);
+  if(!axisDay){entryAxis.set(S.entries,today);S.entryDate=today;return;}
+  if(axisDay===today){S.entryDate=today;return;}
+  const offset=isoDay(axisDay,today)*1440;
+  if(!Number.isFinite(offset)||!offset){entryAxis.set(S.entries,today);S.entryDate=today;return;}
+  setEntries(S.entries.map(entry=>shiftEntry(entry,offset)),today);
+  if(S.swipeDel?.entry)S.swipeDel.entry=shiftEntry(S.swipeDel.entry,offset);
+  S.upcomingAppointments=(S.upcomingAppointments||[]).map(entry=>shiftEntry(entry,offset));
+  S.run=rebaseTimer(S.run,today,offset);
+  S.sleepRun=rebaseTimer(S.sleepRun,today,offset);
+  S.pumpRun=rebaseTimer(S.pumpRun,today,offset);
+  S.timers=(S.timers||[]).map(timer=>rebaseTimer(timer,today,offset));
 }
 function homeEntries(today){
   const ownDay=date=>(homeDays.get(date)?.seq??0)>(replyOrder.days.get(date)??0);
@@ -241,7 +279,7 @@ function applyServerData(state,authoritative=false) {
   if(!shared&&(newIdentity||newViews))return 'stale';
   if(newIdentity||newViews){resetHomeEvidence();factSwipe=null;S.growthRequest++;S.growthEntries=[];S.growthUnavailable=[];S.growthLoading=false;S.growthLoaded=false;}
   if(shared){applyIdentity(state);replyOrder.shared=ticket.seq;}
-  S.entries=datedEntries(today);S.entryDate=today;S.homeAccessBlocked=false;
+  syncDayAxis(today);S.homeAccessBlocked=false;
   const entries=applyEntries(state,ticket.seq,today,serverDay,offset);
   if(!shared&&!entries)return 'old';
   S.stateFingerprint=JSON.stringify(state);
@@ -249,10 +287,27 @@ function applyServerData(state,authoritative=false) {
   applySharedFields(state,today,offset);
   return 'applied';
 }
-// A different adult or child starts clean: the old person's chat, facts and cached days go.
+// A different adult or child starts clean: the old person's chat, facts, drafts, swipe-deletes, portrait draft and cached days go.
+function resetAccountState() {
+  if(S.swipeDel){clearTimeout(S.swipeDel.timer);S.swipeDel=null;}
+  if(S.swipeHidden)S.swipeHidden.clear();
+  S.swipeOpen=null;
+  if(S.portraitDraft?.url?.startsWith?.('blob:'))URL.revokeObjectURL(S.portraitDraft.url);
+  S.portraitDraft=null;S.portraitError=false;
+  S.stopping?.clear?.();
+  S.pendingOps={};S.pendingSheetOperation=null;S.retrySame=null;S.retryLabel='';S.retryAction=null;S.photoRetry=null;S.partialMessage='';
+  clearTimeout(toastTimer);S.toast=null;S.sheet=null;S.drafts={};S.careData=null;
+  globalThis.LittleDaysAlertsUI?.reset?.();
+}
 function applyIdentity(state) {
   if(state.sleepPaused!==undefined)S.sleepPaused=state.sleepPaused;
-  if(hasNewIdentity(state)){resetChat();S.factId='';fcSeen.clear();factMoved=false;S.developmentBatch=null;S.developmentAttempt=null;S.entries=[];S.loadedRanges=new Set();S.photoFrom=null;replyOrder.days.clear();}
+  const accountChanged=hasNewAccountOrChild(state);
+  if(accountChanged)resetAccountState();
+  if(hasNewIdentity(state)){
+    const kept=!accountChanged&&S.sheet?.id?findEntry(S.sheet.id):null;
+    resetChat();S.factId='';fcSeen.clear();factMoved=false;S.developmentBatch=null;S.developmentAttempt=null;
+    setEntries(kept?[kept]:[],todayISO());S.loadedRanges=new Set();S.photoFrom=null;replyOrder.days.clear();
+  }
   S.me=state.me;S.people=Array.isArray(state.people)?state.people:[];S.child=state.child||null;
 }
 // The days this reply asked for (the default is yesterday and today) take its entries, but only the days where no newer reply was applied. Returns whether any day did.
@@ -269,7 +324,7 @@ function applyEntries(state,seq,today,serverDay,offset) {
   const seen=new Set([...mine].filter(day=>replyOrder.days.has(keyOfDay(day))));
   const growthOn=()=>JSON.stringify(S.entries.filter(e=>e.type==='growth'&&seen.has(dayOf(e.t))).map(e=>[String(e.id),e.t,e.kg,e.cm,e.head]));
   const growthBefore=growthOn();
-  S.entries=hideDeleted([...byId.values()]).sort((a,b)=>a.t-b.t);
+  setEntries(hideDeleted([...byId.values()]).sort((a,b)=>a.t-b.t),today);
   if(growthOn()!==growthBefore)growthChanged();
   for(const day of mine){
     const key=keyOfDay(day);
@@ -288,7 +343,7 @@ function applySharedFields(state,today,offset) {
   };
   const remSource=Array.isArray(state.reminders)?state.reminders:(Array.isArray(state.entries)?state.entries.filter(e=>e&&e.type==='reminder'):[]);
   const reminders=hideDeleted(remSource.map(e=>({...(offset?shiftEntry(e,offset):e),type:'reminder',id:String(e.id)})));
-  S.entries=[...S.entries.filter(e=>e.type!=='reminder'),...reminders].sort((a,b)=>a.t-b.t);
+  setEntries([...S.entries.filter(e=>e.type!=='reminder'),...reminders].sort((a,b)=>a.t-b.t),today);
   S.upcomingAppointments=Array.isArray(state.upcomingAppointments)?state.upcomingAppointments.map(e=>({...(offset?shiftEntry(e,offset):e),id:String(e.id)})):[];
   S.pendingChildSetup=state.pendingChildSetup||null;
   S.run=state.run===undefined?S.run:timerAt(state.run);S.sleepRun=state.sleepRun===undefined?S.sleepRun:timerAt(state.sleepRun);S.pumpRun=state.pumpRun===undefined?S.pumpRun:timerAt(state.pumpRun);S.timers=Array.isArray(state.timers)?state.timers.map(timerAt):[];S.preferences=state.preferences||{};S.permissions=state.permissions||{};S.dutyNote=state.dutyNote||'';S.dutyNoteBy=state.dutyNoteBy||state.dutyNoteAuthor||'';
@@ -483,6 +538,7 @@ async function signInAgain(refusedSave){
   // A second request that finds the same ended sign-in joins the first one. A refused save keeps its own form.
   if(S.resume){if(refusedSave)Object.assign(S.resume,{sheet:S.sheet||S.resume.sheet,day:S.day,refusedSave:true});return;}
   if(S.auth!=='ready')return;
+  if(S.swipeDel&&!S.swipeDel.sent){clearTimeout(S.swipeDel.timer);putBack(S.swipeDel);S.toast=null;}
   resetChat();
   S.resume={sheet:S.sheet,day:S.day,me:meKey(),refusedSave};
   if(S.passcodeOff){householdPasscode='';await pickAgain(t('signInEndedPick'));return;}
@@ -596,6 +652,9 @@ const GLYPH = {
   chev: '<path d="m9.5 6.5 5.5 5.5-5.5 5.5"/>',
   back: '<path d="M14.5 6.5 9 12l5.5 5.5"/>',
   chart: '<path d="M5.5 19.5v-6M12 19.5V5.5M18.5 19.5v-9.2"/>',
+  home: '<path d="M4.5 11.2 12 4.8l7.5 6.4M6.8 9.6v8.8c0 .6.4 1 1 1h8.4c.6 0 1-.4 1-1V9.6"/>',
+  timeline: '<path d="M8.5 7h10.5M8.5 12h10.5M8.5 17h10.5M4.8 7h.1M4.8 12h.1M4.8 17h.1"/>',
+  more: '<rect x="4.6" y="4.6" width="5.8" height="5.8" rx="1.6"/><rect x="13.6" y="4.6" width="5.8" height="5.8" rx="1.6"/><rect x="4.6" y="13.6" width="5.8" height="5.8" rx="1.6"/><rect x="13.6" y="13.6" width="5.8" height="5.8" rx="1.6"/>',
   photo: '<path d="M5.4 5h13.2c1 0 1.9.8 1.9 1.9v10.2c0 1-.9 1.9-1.9 1.9H5.4c-1 0-1.9-.9-1.9-1.9V6.9C3.5 5.8 4.4 5 5.4 5Z"/><path d="m4 16.2 4.3-4.4 3.5 3.4 2.6-2.5 5.5 5.2M15.3 8.9h.1"/>',
   plus: '<path d="M12 5.2v13.6M5.2 12h13.6"/>',
   trash: '<path d="M5.5 7.5h13M9.5 7.5V5.8c0-.6.4-1 1-1h3c.6 0 1 .4 1 1v1.7M7.3 7.5l.8 10.9c.1.8.7 1.3 1.4 1.3h5c.7 0 1.3-.5 1.4-1.3l.8-10.9M10.4 11v5.4M13.6 11v5.4"/>',
@@ -646,9 +705,13 @@ const meKey=()=>String(typeof S.me==='object'?(S.me?.id||personName(S.me)):S.me)
 const unitsOf = () => S.units[meKey()] || S.preferences.units || 'metric';
 const DEFU = {temp: u => u === 'us' ? 'F' : 'C', vol: u => u === 'us' ? 'oz' : 'ml', wt: u => u === 'us' ? 'lb' : 'kg', len: u => u === 'us' ? 'in' : 'cm'};
 const uLab = u => u === 'ml' ? 'mL' : u === 'in' && S.lang === 'es' ? 'pulg' : u === 'F' || u === 'C' ? '°' + u : u;
-const fmtTemp = (c, u = DEFU.temp(unitsOf())) => u === 'F' ? `${(Math.round(c2f(c) * 10) / 10).toFixed(1)} °F` : `${c.toFixed(1)} °C`;
+const fmtTemp = (c, u = DEFU.temp(unitsOf())) => !Number.isFinite(c) ? '' : u === 'F' ? `${(Math.round(c2f(c) * 10) / 10).toFixed(1)} °F` : `${c.toFixed(1)} °C`;
+const fmtTempEntry = e => Number.isFinite(e?.c) ? fmtTemp(e.c) : e?.value != null ? `${esc(String(e.value))} (${t('unknownUnit')})` : '';
+const knownMl = e => (e?.unit === undefined || e?.unit === 'ml') && Number.isFinite(e?.ml) && e.ml > 0;
 const volNum = (ml, u) => u === 'oz' ? trimN(rnd((+ml || 0) / ML, .1)) : trimN(+ml || 0);
 const fmtVol = (ml, u = DEFU.vol(unitsOf())) => `${volNum(ml, u)} ${uLab(u)}`;
+const fmtVolEntry = e => knownMl(e) ? fmtVol(e.ml) : (e?.unit === 'unknown' && e?.ml != null ? `${esc(String(e.ml))} (${t('unknownUnit')})` : '');
+const sleepEndOf = e => Number.isFinite(e?.tEnd) ? e.tEnd : (e?.t ?? 0) + (positive(e?.dur) ? e.dur : 0);
 const ozOf = kg => Math.round(kg / OZ_KG);
 const fmtWt = (kg, u = DEFU.wt(unitsOf())) => u === 'lb' ? `${Math.floor(ozOf(kg) / 16)} lb ${ozOf(kg) % 16} oz` : `${kg.toFixed(2)} kg`;
 const fmtLen = (cm, u = DEFU.len(unitsOf())) => u === 'in' ? `${trimN(rnd(cm / 2.54, .25))} ${uLab('in')}` : `${cm.toFixed(1)} cm`;
@@ -693,9 +756,27 @@ let factMoved=false,factPaused=false,factTimer=null,factTimerId='',factTimerGrap
 // Day totals, midnight to midnight. A part that is zero is left out, and an empty day shows no line.
 function dayTotals(d) {
   const sleep=resourceAllowed('sleep')&&shownRun(S.sleepRun), feed=resourceAllowed('feedings')&&shownRun();
-  return LittleDaysTrends.totals(chartEntries(),d,sleep?{t0:sleep.t0,now:nowM()}:null,feed?{...feed,dur:nowM()-feed.t0}:null);
+  const activeSleep=sleep?{t0:sleep.t0,now:nowM()}:null, activeFeed=feed?{...feed,dur:nowM()-feed.t0}:null;
+  const recorded=LittleDaysTrends.day(chartEntries(),d,activeSleep,activeFeed,0);
+  return {
+    feeds:recorded.feeds.filter(item=>!item.carry).length,
+    nurseMin:recorded.feeds.reduce((sum,item)=>sum+(item.dur||0),0),
+    bottleMl:recorded.bottleMl||0,
+    breastBottleMl:recorded.breastBottleMl||0,
+    formulaMl:recorded.formulaMl||0,
+    sleepMin:recorded.sleepMin||0,
+    sleeps:recorded.sleepCount,
+  };
 }
-const feedTotalsText=o=>[o.feeds&&t('feedCount',o.feeds),o.nurseMin&&durText(o.nurseMin),o.bottleMl&&chartVolume(o.bottleMl)].filter(Boolean).join(' · ');
+function feedTotalsText(o) {
+  const other=Math.max(0,(o.bottleMl||0)-(o.breastBottleMl||0)-(o.formulaMl||0));
+  const vol=[
+    o.breastBottleMl&&t('feedTotalBreast',chartVolume(o.breastBottleMl)),
+    o.formulaMl&&t('feedTotalFormula',chartVolume(o.formulaMl)),
+    other>0.5&&chartVolume(other),
+  ].filter(Boolean);
+  return [o.feeds&&t('feedCount',o.feeds),o.nurseMin&&durText(o.nurseMin),...vol].filter(Boolean).join(' · ');
+}
 const sleepTotalsText=o=>o.sleeps?`${durText(o.sleepMin)} · ${t('sleepCount',o.sleeps)}`:'';
 // A number stays with its unit on a tile line, so a line breaks only between units (as the timer does).
 const joinUnits=text=>text.replace(/(\d) (?=[a-zñ])/gi,'$1\u00a0');
@@ -942,10 +1023,11 @@ function focusChat(){const field=$('#ai-question'),finePointer=matchMedia('(poin
 function showNewestTurn(){const th=$('.chat-thread'),turn=th?.lastElementChild;if(turn)th.scrollTop+=turn.getBoundingClientRect().top-th.getBoundingClientRect().top-parseFloat(getComputedStyle(th).paddingTop);}
 function fitChatField(){const field=$('#ai-question');if(!field)return;field.style.height='auto';field.style.height=`${Math.min(field.scrollHeight,132)}px`;}
 // render() hands the old scroll position to the next screen; Home starts at its top, where the pill is.
-function closeChat(){S.tab='home';render();refreshHomeEvidence();$('[data-scroll]').scrollTop=0;$('[data-act="ask-ai"]')?.focus({preventScroll:true});}
+function closeChat(){const back=S.chatBackTab==='more'?'more':'home';S.tab=back;S.chatBackTab='home';render();if(back==='home'){refreshHomeEvidence();$('[data-scroll]').scrollTop=0;}$('[data-act="ask-ai"]')?.focus({preventScroll:true});}
 // A question (Ask on a forecast fact) goes into the field and is sent once the chat is known to be available.
 async function openChat(question=''){
   if(!LittleDaysAPI.ai)return;
+  if(S.tab!=='chat')S.chatBackTab=S.tab==='more'?'more':'home';
   if(question&&!S.chat.loading&&!S.chat.draft.trim())S.chat.draft=question;
   S.tab='chat';render();focusChat();showNewestTurn();
   if(S.chat.available===null&&!S.chat.checking){
@@ -1045,21 +1127,33 @@ function latestCard() {
   const row=(cls,art,title,sub)=>`<li class="row ${cls}">${iconBlock(art)}<div><strong>${joinUnits(title)}</strong><span class="sub">${joinUnits(sub)}</span></div></li>`;
   const feed=feedRunning?null:[...S.entries].filter(e=>(e.type==='feed'||e.type==='bottle')&&e.t<=nowExactM()).sort((a,b)=>b.t-a.t)[0];
   if(feed){
-    const sub=feed.type==='bottle'?`${t('bottleW')} · ${fmtVol(feed.ml)}`:[t(feed.side==='L'?'sideLeft':feed.side==='R'?'sideRight':'sideBoth'),positive(feed.dur)&&durText(feed.dur)].filter(Boolean).join(' · ');
+    const milk=feed.type==='bottle'?(feed.milk==='breast'?t('milkBreast'):feed.milk==='formula'?t('milkFormula'):''):'';
+    const sub=feed.type==='bottle'?[t('bottleW'),milk,fmtVolEntry(feed)].filter(Boolean).join(' · '):[t(feed.side==='L'?'sideLeft':feed.side==='R'?'sideRight':'sideBoth'),positive(feed.dur)&&durText(feed.dur)].filter(Boolean).join(' · ');
     rows.push(row('t-feed',feed.type==='bottle'?'bottle':'nurse',t('fedAgo',durText(now-feed.t)),sub));
   }
   const sleep=sleepActive?null:lastOf('sleep');
-  if(sleep)rows.push(row('t-sleep','moon',t('awakeFor',durText(now-(sleep.t+sleep.dur))),t(sleep.nap===false?'lastNight':'lastNap',durText(sleep.dur))));
+  if(sleep){
+    const awakeMin=sleep.endISO&&Number.isFinite(Date.parse(sleep.endISO))?(Date.now()-Date.parse(sleep.endISO))/60000:now-sleepEndOf(sleep);
+    rows.push(row('t-sleep','moon',t('awakeFor',durText(awakeMin)),t(sleep.nap===false?'lastNight':'lastNap',durText(sleep.dur))));
+  }
   const dia=lastOf('diaper');
   if(dia)rows.push(row('t-dia',dia.kind==='W'?'wet':dia.kind==='D'?'dirty':'diaper',t('changedAgo',durText(now-dia.t)),dia.kind==='W'?t('wet'):dia.kind==='D'?t('dirty'):t('wetDirty')));
   const none=`<div class="latest-empty" data-r="R3">${staticBunny()}<div><strong>${t('homeEmpty')}</strong><span class="sub">${t('homeEmptyHint')}</span></div></div>`;
   const hasLink=rows.length||S.entries.length||feedRunning||sleepActive;
   return `<section class="card"><h2>${t('latest')}</h2>${rows.length?`<ul>${rows.join('')}</ul>`:none}${hasLink?`<button type="button" class="textlink" data-r="R3" data-act="tab" data-arg="log">${t('seeTimeline')}${glyph('chev')}</button>`:''}</section>`;
 }
-// The ask row hides only when Chat has said it is unavailable. A check that fails leaves it showing.
-function homeNav() {
-  const row=(act,arg,icon,label,mark='')=>`<li${mark?` data-r="${mark}"`:''}><button type="button" class="nav-row" data-act="${act}"${arg?` data-arg="${arg}"`:''}>${icon}${label}<span class="chev">${glyph('chev')}</span></button></li>`;
-  return `<nav class="card nav" aria-label="${t('tabsAria')}"><ul>${row('tab','charts',glyph('chart'),t('tabCharts'))}${row('tab','photos',glyph('photo'),t('tabPhotos'))}${S.chat.available===false||!LittleDaysAPI.ai?'':row('ask-ai','',staticBunny(),esc(t('askRow',babyName())))}${row('open-more','',glyph('plus'),t('logElse'))}${row('open-settings','',glyph('gear'),t('settings'),'R3')}</ul></nav>`;
+const TABS=[['home','home','tabHome'],['log','timeline','tabLog'],['charts','chart','tabCharts'],['photos','photo','tabPhotos'],['more','more','tabMore']];
+function tabBarHTML() {
+  const items=TABS.map(([id,icn,word])=>{
+    const on=S.tab===id;
+    return `<button type="button" class="tab-btn${on?' is-active':''}" data-act="tab" data-arg="${id}" data-focus="tab-${id}"${on?' aria-current="page"':''}>${glyph(icn)}<span>${t(word)}</span></button>`;
+  }).join('');
+  return `<nav class="tabbar" aria-label="${t('tabsAria')}">${items}</nav>`;
+}
+function moreTabHTML() {
+  const row=(act,icon,label)=>`<li><button type="button" class="nav-row" data-act="${act}">${icon}${label}<span class="chev">${glyph('chev')}</span></button></li>`;
+  const tools=(S.chat.available===false||!LittleDaysAPI.ai?'':row('ask-ai',staticBunny(),esc(t('askRow',babyName()))))+row('open-settings',glyph('gear'),t('settings'));
+  return `<div class="wrap"><nav class="card nav" aria-label="${t('tabMore')}"><ul>${tools}</ul></nav><section class="day"><h2>${t('logElse')}</h2><nav class="card nav icons" aria-label="${t('logElse')}"><ul>${moreRowsHTML()}</ul></nav></section></div>`;
 }
 // R3: a handoff note and the next appointment show under Latest, only when they exist.
 function homeExtras() {
@@ -1077,7 +1171,7 @@ function homeHTML() {
   const tiles=LittleDaysCryUI.homeTilesHTML(`<section class="tiles" aria-label="${t('logAria')}">${tileHTML()}</section>`);
   const question=LittleDaysCryUI.askHTML(),insight=statusCard();
   const first=homeHeader()+(runs.length?`<div class="group">${runs.join('')}</div>`:'')+tiles+(question||insight);
-  return `<div class="wrap">${first}${question?insight:''}${body}${LittleDaysReportsUI.homeCardHTML()}${homeNav()}</div>`;
+  return `<div class="wrap">${first}${question?insight:''}${body}${LittleDaysReportsUI.homeCardHTML()}</div>`;
 }
 function themeRow(){const m=themeMode();return `<div class="theme-row"><span class="fl" id="theme-label">${t('themeTitle')}</span><div class="seg3 seg-control" role="group" aria-labelledby="theme-label">${[['auto','themeAuto'],['on','themeOn'],['off','themeOff']].map(([k,w])=>`<button type="button" class="chip" data-act="theme" data-arg="${k}" aria-pressed="${m===k}">${ic('check','ck')}${t(w)}</button>`).join('')}</div><p>${t('themeHint')}</p></div>`;}
 function upcomingAppointmentsHTML(){
@@ -1129,22 +1223,28 @@ const tlBlock=(art,icn)=>art?iconBlock(art):plainBlock(icn);
 const tlTime=e=>clk(e.t);
 const TL_ROWS={
   feed:(e,c)=>['t-feed','nurse','',e.side==='B'?t('bothBreasts'):`${t('breast')} · ${e.side==='L'?t('left'):t('right')}`,tlJoin([c.dur,c.by])+c.note,tlTime(e)],
-  bottle:(e,c)=>['t-feed','bottle','',`${t('bottleW')} · ${fmtVol(e.ml)}`,tlJoin([e.milk==='breast'?t('milkBreast'):t('milkFormula'),c.dur,c.by])+c.note,tlTime(e)],
-  pump:(e,c)=>['t-plain','','pump',t('pump'),tlJoin([e.ml&&fmtVol(e.ml),c.dur,c.by])+c.note,tlTime(e)],
+  bottle:(e,c)=>['t-feed','bottle','',tlJoin([t('bottleW'),fmtVolEntry(e)]),tlJoin([e.milk==='breast'?t('milkBreast'):t('milkFormula'),c.dur,c.by])+c.note,tlTime(e)],
+  pump:(e,c)=>['t-plain','','pump',t('pump'),tlJoin([fmtVolEntry(e),c.dur,c.by])+c.note,tlTime(e)],
   diaper:(e,c)=>['t-dia',e.kind==='W'?'wet':e.kind==='D'?'dirty':'diaper','',`${t('diaper')} · ${e.kind==='W'?t('wet'):e.kind==='D'?t('dirty'):t('tlWetDirty')}`,
     tlJoin([[e.tex&&tt('tex',e.tex),e.col&&tt('col',e.col)].filter(Boolean).join(', '),c.by])+c.note,tlTime(e)],
   note:(e,c)=>{const r=noteRow(e);return ['t-plain','note','',tlJoin([r.title,c.by]),r.det+c.note,tlTime(e)];},
 };
 function tlSleepParts(e,c,lo) {
-  const whole=positive(e.dur)?e.dur:0,a=Math.max(e.t,lo),z=whole?Math.min(e.t+whole,lo+1440):a,NB=' ',title=tlNight(e)?t('tlNight'):t('napW');
+  const whole=positive(e.dur)?e.dur:0,end=sleepEndOf(e),a=Math.max(e.t,lo),z=whole?Math.min(end,lo+1440):a,NB=' ',title=tlNight(e)?t('tlNight'):t('napW');
   if(!whole)return ['t-sleep','moon','',title,c.by+c.note,tlTime(e)];
-  const sub=z-a<whole?`${tlDur(z-a)}${NB}${t('tlOf')}${NB}${tlDur(whole)}<br>${c.by}`:`${tlDur(whole)} ·${NB}${c.by}`;
+  const clipped=a>e.t||z<end;
+  let part=z-a;
+  if(clipped&&e.startISO&&e.endISO){
+    const sMs=Date.parse(e.startISO),eMs=Date.parse(e.endISO),loMs=Date.parse(localISOAt(lo)),hiMs=Date.parse(localISOAt(lo+1440));
+    if(Number.isFinite(sMs)&&Number.isFinite(eMs)&&Number.isFinite(loMs)&&Number.isFinite(hiMs))part=Math.max(0,(Math.min(eMs,hiMs)-Math.max(sMs,loMs))/60000);
+  }
+  const sub=clipped?`${tlDur(part)}${NB}${t('tlOf')}${NB}${tlDur(whole)}<br>${c.by}`:`${tlDur(whole)} ·${NB}${c.by}`;
   return ['t-sleep','moon','',title,sub+c.note,`${a%1440?clk(a):t('tlMidnight')}<br>${t('tlTo')} ${z%1440?clk(z):t('tlMidnight').toLowerCase()}`];
 }
 // A record with no care color: medicine, temperature, growth, a reminder, and the other kinds.
 function tlOtherParts(e,c) {
   const medNext=e.type==='med'?LittleDaysAlertsUI.medNextReadout(e,{lang:S.lang,zone:LittleDaysZone.get(),esc,localISOAt}):'';
-  const r=e.type==='other'?otherRow(e):e.type==='med'?{icn:'med',title:t('medicine'),det:`${esc(e.name)}, ${esc(e.dose)} ${esc(e.unit==='ml'?'mL':e.unit||'')}`}:e.type==='temp'?{icn:'temp',title:t('temp'),det:fmtTemp(e.c)}
+  const r=e.type==='other'?otherRow(e):e.type==='med'?{icn:'med',title:t('medicine'),det:`${esc(e.name)}, ${esc(e.dose)} ${esc(e.unit==='ml'?'mL':e.unit||'')}`}:e.type==='temp'?{icn:'temp',title:t('temp'),det:fmtTempEntry(e)}
     :e.type==='growth'?{icn:'ruler',title:t('growth'),det:[e.kg!=null&&fmtWt(e.kg),e.cm!=null&&fmtLen(e.cm),e.head!=null&&fmtLen(e.head)].filter(Boolean).join(' · ')}
     :{icn:'sleep',title:`${t('recipient')} · ${t(e.what)}`,det:`${esc(shownName(e.recipient))} · ${dateLabel(dayOf(e.t))} ${clockAt(e.hour,e.minute,e.period)}`};
   return ['t-plain','',r.icn,r.title,tlJoin([r.det,c.by])+medNext+c.note,tlTime(e)];
@@ -1168,7 +1268,7 @@ const tlPlain=html=>new DOMParser().parseFromString(String(html).replace(/<br\s*
 const tlSearchText=(e,lo)=>{const [,,,title,sub,when]=tlParts(e,lo);return [tlPlain(title),tlPlain(sub),tlPlain(when),e.note||'',e.text||''].join(' ').replace(/\s+/g,' ').toLowerCase();};
 // The records of one day under the chip and the search word. A sleep that crossed midnight is in both days.
 const tlRowsOf=(d,q)=>{const lo=d*1440,hi=lo+1440,word=q.replace(/\s+/g,' ');
-  return S.entries.filter(e=>e.t<hi&&(e.type==='sleep'&&positive(e.dur)?e.t+e.dur>lo:e.t>=lo)&&(S.filter==='all'||tlGroup(e)===S.filter)
+  return S.entries.filter(e=>e.t<hi&&(e.type==='sleep'&&positive(e.dur)?sleepEndOf(e)>lo:e.t>=lo)&&(S.filter==='all'||tlGroup(e)===S.filter)
     &&(!word||tlSearchText(e,lo).includes(word))).sort((a,b)=>a.t-b.t).reverse();};
 function tlDay(d) {
   const lo=d*1440,filter=S.filter,live=[];
@@ -1281,14 +1381,14 @@ document.addEventListener('scroll',ev=>{if(S.swipeOpen&&ev.target.matches?.('[da
 
 // A Delete waits for Undo in S.swipeDel. S.swipeHidden holds every record taken off the screen until the server has answered.
 const hideDeleted=list=>S.swipeHidden?.size?list.filter(e=>!S.swipeHidden.has(String(e.id))):list;
-const putBack=p=>{S.swipeHidden?.delete(p.id);if(S.swipeDel===p)S.swipeDel=null;if(!S.entries.some(e=>String(e.id)===p.id))S.entries=[...S.entries,p.entry].sort((a,b)=>a.t-b.t);};
+const putBack=p=>{S.swipeHidden?.delete(p.id);if(S.swipeDel===p)S.swipeDel=null;if(!S.entries.some(e=>String(e.id)===p.id))setEntries([...S.entries,p.entry].sort((a,b)=>a.t-b.t));};
 function startSwipeDelete(id){
   const e=S.entries.find(x=>String(x.id)===String(id));
   if(!e||!swipeable(e))return;
   commitSwipeDelete();
   const p={id:String(e.id),entry:e,target:{id:e.id},k:Math.random(),sent:false};
   (S.swipeHidden||=new Map()).set(p.id,p);S.swipeDel=p;S.swipeOpen=null;
-  S.entries=S.entries.filter(x=>x!==e);
+  setEntries(S.entries.filter(x=>x!==e));
   clearTimeout(toastTimer);
   S.toast={text:()=>t('deleted'),undoId:null,undoUntil:null,pending:false,swipeUndo:true,k:p.k,total:SWIPE_UNDO_MS,until:Date.now()+SWIPE_UNDO_MS};
   p.timer=setTimeout(()=>commitSwipeDelete(),SWIPE_UNDO_MS);
@@ -1352,11 +1452,24 @@ function chartUsualGap() {
 }
 function chartLongestSleep() {
   const low=S.chartRows[0].offset*1440+LittleDaysTrends.DAY_START, high=S.chartRows.at(-1).offset*1440+LittleDaysTrends.DAY_START;
-  return Math.max(0,...S.entries.filter(e=>e.type==='sleep'&&e.dur>0&&e.t+e.dur>low&&e.t<high).map(e=>e.dur));
+  return Math.max(0,...S.entries.filter(e=>e.type==='sleep'&&e.dur>0&&sleepEndOf(e)>low&&e.t<high).map(e=>e.dur));
+}
+function glanceBottleSub(metrics) {
+  const ml=metrics.bottleMl.average, bm=metrics.breastBottleMl?.average||0, fm=metrics.formulaMl?.average||0;
+  if(!ml)return null;
+  const other=ml-bm-fm>0.5?ml-bm-fm:0;
+  if(bm>0&&fm>0&&!other)return [t('chartBottleMixedSub',chartVolume(bm),chartVolume(fm)),''];
+  if(bm>0&&!fm&&!other)return [t('chartBottleBreastSub',chartVolume(bm)),''];
+  if(fm>0&&!bm&&!other)return [t('chartBottleFormulaSub',chartVolume(fm)),''];
+  if(bm>0||fm>0){
+    const parts=[bm>0&&t('feedTotalBreast',chartVolume(bm)),fm>0&&t('feedTotalFormula',chartVolume(fm)),other>0&&t('chartBottleSub',chartVolume(other))].filter(Boolean);
+    return [parts.join(' · '),''];
+  }
+  return [t('chartBottleSub',chartVolume(ml)),''];
 }
 function glanceCard(summary) {
-  const metrics=summary.metrics, gap=resourceAllowed('feedings')?chartUsualGap():null, ml=metrics.bottleMl.average;
-  const feedSubs=[ml?[t('chartBottleSub',chartVolume(ml)),'']:null,gap?[t('usualGap',joinUnits(chartDuration(gap))),'R2']:null].filter(Boolean);
+  const metrics=summary.metrics, gap=resourceAllowed('feedings')?chartUsualGap():null;
+  const feedSubs=[glanceBottleSub(metrics),gap?[t('usualGap',joinUnits(chartDuration(gap))),'R2']:null].filter(Boolean);
   const diaperAvailable=resourceAllowed('changes');
   const rows=[
     glanceTile('t-feed','bottle','feedings',metrics.feeds,t('chartFeedsAvg',chartOne(metrics.feeds.average)),feedSubs),
@@ -1367,11 +1480,20 @@ function glanceCard(summary) {
 }
 
 /* The readout above a chart: the picked day (or Today so far) and what it holds. */
+function chartFeedPartsText(row) {
+  const parts=[];
+  if(row.breastCount>0)parts.push(`${t('nursing')} ${row.breastCount}`);
+  if(row.breastBottleCount>0)parts.push(`${t('breastMilkBottleInline')} ${row.breastBottleCount}`);
+  if(row.formulaCount>0)parts.push(`${t('milkFormula').toLowerCase()} ${row.formulaCount}`);
+  if(row.otherBottleCount>0)parts.push(`${t('bottle').toLowerCase()} ${row.otherBottleCount}`);
+  if(!parts.length&&row.bottleCount>0)parts.push(`${t('bottle').toLowerCase()} ${row.bottleCount}`);
+  return parts.join(', ');
+}
 function chartTip(kind,row) {
   const label=chartIsToday(row)?t('chartToday'):chartDay(row.offset);
   let text;
   if(!row.logged)text=t('chartNoDayRecords')+'.';
-  else if(kind==='feeds')text=row.feedCount===null?t('noFeedLogged')+'.':t('chartFeedTip',row.feedCount,row.breastCount,row.bottleCount);
+  else if(kind==='feeds')text=row.feedCount===null?t('noFeedLogged')+'.':t('chartFeedTip',row.feedCount,chartFeedPartsText(row));
   else if(kind==='sleep')text=row.sleepMin===null?t('noSleepLogged')+'.':t('chartSleepTip',chartDuration(row.sleepMin),chartDuration(row.nightMin),chartDuration(row.napMin))+(row.liveSleep.length?` (${t('running')})`:'');
   else text=row[kind]===null?t('chartNoDiapers'):t(kind==='wet'?'chartWetTip':'chartDirtyTip',row[kind]);
   return {label,text,html:`<b>${esc(label)}</b> · ${esc(text)}`,plain:`${label}: ${text}`};
@@ -1384,18 +1506,36 @@ const chartPlot = (kind,select=false) => `<div class="plot" data-chart="${kind}"
 /* The four bar cards. base and step are the mockup's axis; a bigger value moves the top up by whole steps. */
 const chartCount = (row,key) => row[key]===null?t('trendNoLog'):String(row[key]);
 const chartMinutes = (row,key) => row[key]===null?t('trendNoLog'):chartDuration(row[key]);
+function feedBarParts(rows) {
+  const list=Array.isArray(rows)?rows:[];
+  const hasBm=list.some(r=>(r.breastBottleCount||0)>0);
+  const hasFm=list.some(r=>(r.formulaCount||0)>0);
+  const hasOther=list.some(r=>(r.otherBottleCount||0)>0);
+  const parts=[['breastCount','var(--chart-breast)','nursing',null]];
+  if(hasBm||(!hasFm&&!hasOther))parts.push(['breastBottleCount','var(--chart-breast)','breastMilkBottle','stripe']);
+  if(hasFm)parts.push(['formulaCount','var(--chart-bottle)','milkFormula',null]);
+  if(hasOther)parts.push(['otherBottleCount','var(--chart-bottle)','bottle',null]);
+  return parts;
+}
+function feedLegendHTML(parts) {
+  const sw=(color,pat)=>pat==='stripe'
+    ?`<svg width="12" height="12" aria-hidden="true"><rect x="0.75" y="0.75" width="10.5" height="10.5" rx="2.5" fill="var(--c-tint)" stroke="${color}" stroke-width="1.5"/><path d="M2 10L10 2M2 5L5 2M7 10L10 7" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/></svg>`
+    :`<svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${color}"/></svg>`;
+  return `<ul class="legend">${parts.map(([,color,word,pat])=>`<li>${sw(color,pat)}${t(word)}</li>`).join('')}</ul>`;
+}
 function barSpecs() {
+  const fParts=feedBarParts(S.chartRows);
   return [
-    {kind:'feeds',cls:'t-feed',icon:'bottle',title:'chartFeedsDay',resource:'feedings',key:'feedCount',base:10,step:5,div:1,
-      parts:[['breastCount','var(--chart-breast)','breast'],['bottleCount','var(--chart-bottle)','bottle']],
-      head:[t('chartDay'),t('breast'),t('bottle')],cells:row=>[chartCount(row,'breastCount'),chartCount(row,'bottleCount')]},
+    {kind:'feeds',cls:'t-feed',icon:'bottle',title:'chartFeedsDay',resource:'feedings',key:'feedCount',base:10,step:5,div:1,legend:true,
+      parts:fParts,
+      head:[t('chartDay'),...fParts.map(p=>t(p[2]))],cells:row=>fParts.map(([key])=>chartCount(row,key))},
     {kind:'sleep',cls:'t-sleep',icon:'moon',title:'chartSleepDay',resource:'sleep',key:'sleepMin',base:18,step:6,div:60,hours:true,
-      parts:[['nightMin','var(--chart-sleep)','chartNightShort'],['napMin','var(--chart-nap)','chartNaps']],
+      parts:[['nightMin','var(--chart-sleep)','chartNightShort',null],['napMin','var(--chart-nap)','chartNaps',null]],
       head:[t('chartDay'),t('night'),t('chartNaps')],cells:row=>[chartMinutes(row,'nightMin'),chartMinutes(row,'napMin')]},
     {kind:'wet',cls:'t-dia',icon:'wet',title:'chartWetDay',resource:'changes',key:'wet',base:8,step:4,div:1,
-      parts:[['wet','var(--chart-diaper)','']],head:[t('chartDay'),t('wet')],cells:row=>[chartCount(row,'wet')]},
+      parts:[['wet','var(--chart-diaper)','',null]],head:[t('chartDay'),t('wet')],cells:row=>[chartCount(row,'wet')]},
     {kind:'dirty',cls:'t-dia',icon:'dirty',title:'chartDirtyDay',resource:'changes',key:'dirty',base:4,step:2,div:1,
-      parts:[['dirty','var(--chart-diaper)','']],head:[t('chartDay'),t('dirty')],cells:row=>[chartCount(row,'dirty')]},
+      parts:[['dirty','var(--chart-diaper)','',null]],head:[t('chartDay'),t('dirty')],cells:row=>[chartCount(row,'dirty')]},
   ];
 }
 function barCard(spec) {
@@ -1405,7 +1545,8 @@ function barCard(spec) {
   const rows=S.chartRows.map(row=>[chartIsToday(row)?t('chartToday'):chartDay(row.offset),...spec.cells(row)]);
   const band=normBand(spec.kind), key=band?`<p class="nr-key"><svg width="16" height="12" aria-hidden="true"><rect x="1" y="1" width="14" height="10" rx="2" class="nr-band"/></svg>${normKeyText(band)}</p>`:'';
   const link=`<button type="button" class="textlink nr-link" data-act="normal" data-arg="${spec.kind}" data-focus="normal-${spec.kind}">${t('normalLink')}${glyph('chev')}</button>`;
-  return chartCard(spec.cls,spec.icon,title,chartReadout(),chartPlot(spec.kind,true)+key+link,chartDetails(spec.kind,spec.head,rows,title));
+  const legend=spec.legend?feedLegendHTML(spec.parts):'';
+  return chartCard(spec.cls,spec.icon,title,chartReadout(),legend+chartPlot(spec.kind,true)+key+link,chartDetails(spec.kind,spec.head,rows,title));
 }
 function barPlot(spec,w) {
   const rows=S.chartRows, n=rows.length, title=t(spec.title), band=normBand(spec.kind);
@@ -1413,7 +1554,8 @@ function barPlot(spec,w) {
   const bandTop=band?(band.kind==='range'?band.high:band.low):0;
   const values=rows.map(row=>spec.parts.map(([key])=>(row[key]||0)/spec.div));
   const {max,ticks}=LittleDaysCharts.scale(spec.base,spec.step,Math.max(bandTop,...values.map(v=>v.reduce((a,b)=>a+b,0))));
-  const panel={max,ticks,tick:spec.hours?hours=>hours?`${hours} ${t('hrs')}`:'0':String,colors:spec.parts.map(p=>p[1]),names:spec.parts.map(p=>p[2]&&t(p[2])),
+  const panel={max,ticks,tick:spec.hours?hours=>hours?`${hours} ${t('hrs')}`:'0':String,colors:spec.parts.map(p=>p[1]),patterns:spec.parts.map(p=>p[3]||null),
+    names:spec.legend?spec.parts.map(()=>''):spec.parts.map(p=>p[2]&&t(p[2])),...(spec.legend?{right:16}:{}),
     band:band&&{low:band.low,high:band.high,open:band.kind==='atLeast'}};
   const plotRows=rows.map((row,i)=>({x:i===n-1?t('today'):chartLetter(row.offset),part:i===n-1,v:values[i]}));
   return LittleDaysCharts.columns(w,esc(`${title}. ${t('chartKeyboard')}${band?` ${normKeyText(band)}.`:''}`),plotRows,panel,rows.map(row=>row.date),`chart-${spec.kind}`,'');
@@ -1449,7 +1591,7 @@ function rhythmRows(all) {
     const current=chartIsToday(row), base=row.offset*1440+LittleDaysTrends.DAY_START;
     return {label:current?t('today'):dateLabel(row.offset),today:current,
       sleep:resourceAllowed('sleep')?row.sleep:[],
-      feeds:resourceAllowed('feedings')?row.feeds.filter(feed=>!feed.carry).map(feed=>({t:feed.t-base,kind:feed.kind})):[],
+      feeds:resourceAllowed('feedings')?row.feeds.filter(feed=>!feed.carry).map(feed=>({t:feed.t-base,kind:feed.kind,milk:feed.milk||null})):[],
       until:current?Math.max(0,Math.min(1440,nowM()-base)):1440,empty:rhythmHas(row)?'':t('chartNoDayRecords')};
   });
 }
@@ -1457,9 +1599,16 @@ function rhythmCard(all) {
   if(!resourceAllowed('sleep')&&!resourceAllowed('feedings'))return '';
   if(!all.some(rhythmHas))return chartNoRecords('t-plain','clock',t('dailyRhythm'));
   const key=(cls,mark)=>`<li>${mark}${cls}</li>`;
+  const hasBm=all.some(r=>(r.breastBottleCount||0)>0), hasFm=all.some(r=>(r.formulaCount||0)>0), hasOther=all.some(r=>(r.otherBottleCount||0)>0);
+  const feedKeys=resourceAllowed('feedings')?[
+    key(t('nursing'),'<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--chart-breast)"/></svg>'),
+    (hasBm||(!hasFm&&!hasOther))?key(t('breastMilkBottle'),'<svg width="12" height="12" aria-hidden="true"><path d="M6 1l5 5-5 5-5-5Z" fill="var(--card)" stroke="var(--chart-breast)" stroke-width="2"/></svg>'):'',
+    hasFm?key(t('milkFormula'),'<svg width="12" height="12" aria-hidden="true"><path d="M6 0l6 6-6 6-6-6Z" fill="var(--chart-bottle)"/></svg>'):'',
+    hasOther?key(t('bottle'),'<svg width="12" height="12" aria-hidden="true"><path d="M6 0l6 6-6 6-6-6Z" fill="var(--chart-bottle)"/></svg>'):'',
+  ].join(''):'';
   const legend=[
     resourceAllowed('sleep')?key(t('sleep'),'<svg width="16" height="12" aria-hidden="true"><rect y="1" width="16" height="10" rx="5" fill="var(--chart-sleep)"/></svg>'):'',
-    resourceAllowed('feedings')?key(t('breast'),'<svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--chart-breast)"/></svg>')+key(t('bottle'),'<svg width="12" height="12" aria-hidden="true"><path d="M6 0l6 6-6 6-6-6Z" fill="var(--chart-bottle)"/></svg>'):'',
+    feedKeys,
     key(t('chartNight'),'<svg width="16" height="12" aria-hidden="true"><rect width="16" height="12" fill="var(--chart-night)"/></svg>')].join('');
   return `<section class="card t-plain"><div class="chart-head">${iconBlock('clock')}<h2>${t('dailyRhythm')}</h2></div><ul class="legend">${legend}</ul>${chartPlot('rhythm')}<button type="button" class="textlink" data-act="tab" data-arg="log">${t('chartSeeTimeline')}${glyph('chev')}</button></section>`;
 }
@@ -1656,22 +1805,23 @@ function formLook(s){
   const care={feed:'t-feed',bottle:'t-feed',pump:'t-feed',breast:'t-feed',sleep:'t-sleep',split:'t-sleep',diaper:'t-dia'}[key]||'t-plain';
   return {cls:care,icon:FORM_ICON[key]||'note'};
 }
+const sheetKeyOf=s=>s?`sheet:${s.kind}:${s.id||''}:${s.what||''}:${s.tab||''}`:'';
 function sheetShell(title, bodyHTML, save) {  // save: null (hidden) | {label, on, always, after}
   const s=S.sheet,kind=s?.kind||'',always=!!save?.always;
   const hint = save && !save.on && !always && kind!=='correction' ? saveHint(s) || t('hintGeneric') : '';
   const retrying=S.retrySame===s,disabled=!save||(!save.on&&!always)||S.busy||S.photoBusy||!!S.pendingSheetOperation&&!retrying||hasUnresolvedSheet(s)&&!retrying;
-  const list=kind==='more'||kind==='settings',look=formLook(s);
+  const list=kind==='more'||kind==='settings',look=formLook(s),backLabel=S.tab==='more'?t('tabMore'):t('tabHome');
   const hintEl=`<p class="save-hint" role="status" data-save-hint ${hint?'':'hidden'}>${esc(hint)}</p>`;  // beside Save when there is a Save; a form with no Save shows it above the body
-  const head=list?`<header class="bar"><button type="button" class="back" data-act="cancel">${glyph('back')}${t('tabHome')}</button><h1${kind==='settings'?' id="settings-title"':''}>${esc(title)}</h1><span></span></header>`
+  const head=list?`<header class="bar"><button type="button" class="back" data-act="cancel">${glyph('back')}${backLabel}</button><h1${kind==='settings'?' id="settings-title"':''}>${esc(title)}</h1><span></span></header>`
     :`<header class="bar form-head"><button type="button" class="back" data-act="cancel">${t('cancel')}</button><h1>${iconBlock(look.icon)}${esc(title)}</h1><span></span></header>`;
   const foot=save?`<div class="sh-foot">${hintEl}<button type="button" class="btn-primary" data-act="save"${always?' data-always':''} ${disabled?'disabled aria-disabled="true"':''}>${save.label}</button>${save.after||''}</div>`:'';
   const inner=list?bodyHTML:`<div class="sheet">${save?'':hintEl}${bodyHTML}</div>`;
-  return `<div class="formscreen${save?' with-save':''}" data-sheet data-kind="${esc(kind)}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="wrap ${list?'t-plain':look.cls}">${head}${messageHTML()}${inner}</div>${foot}</div>`;
+  return `<div class="formscreen${save?' with-save':''}" data-sheet data-kind="${esc(kind)}" data-scroll-key="${esc(sheetKeyOf(s))}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="wrap ${list?'t-plain':look.cls}">${head}${messageHTML()}${inner}</div>${foot}</div>`;
 }
 // A two-button confirm is a small bottom sheet over the page.
 function bottomSheet(title,bodyHTML,foot){
   const kind=S.sheet?.kind||'';
-  return `<div class="over" data-act="scrim"><aside class="bsheet" key="sheet:${esc(kind)}:${esc(S.sheet?.id||'')}" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-kind="${esc(kind)}" data-sheet><div class="grab"></div><div class="sh-head"><span></span><h2>${esc(title)}</h2><span></span></div>${messageHTML()}<div class="sh-body">${bodyHTML}</div>${foot||''}</aside></div>`;
+  return `<div class="over" data-act="scrim"><aside class="bsheet" key="sheet:${esc(kind)}:${esc(S.sheet?.id||'')}" data-scroll-key="${esc(sheetKeyOf(S.sheet))}" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-kind="${esc(kind)}" data-sheet><div class="grab"></div><div class="sh-head"><span></span><h2>${esc(title)}</h2><span></span></div>${messageHTML()}<div class="sh-body">${bodyHTML}</div>${foot||''}</aside></div>`;
 }
 // Says what still blocks Save, so a grey Save button is never a mystery.
 function saveHint(s){if(!s||s.kind==='correction')return '';
@@ -1858,15 +2008,17 @@ function sleepSheet(s) {
   return sheetShell(t('sleep'),`${start}${formLink(t('enterTimes'),'manual')}${extraDetails(s,`${earlyFields(s,t('startedEarlier'),t('startTime'))}${noteLine(s)}`)}`,null);
 }
 // "Log something else" (round 3): one card of twelve rows, each with its icon block.
-function moreSheet() {
+function moreRowsHTML() {
   const row=(act,label,icon,arg='')=>`<li class="t-plain"><button type="button" class="nav-row" data-act="${act}"${arg?` data-arg="${arg}"`:''}>${iconBlock(icon)}${label}<span class="chev">${glyph('chev')}</span></button></li>`;
   const growth=['weight','height','head-circumference'].some(name=>resourceAllowed(name)&&resourceAllowed(name,'add'));
   const records=resourceAllowed('notes','view')&&resourceAllowed('notes','add');
-  const rows=(S.night?'':row('quick',t('solids'),'spoon','solids')+row('quick',t('tummy'),'tummy','tummy')+row('quick',t('bath'),'bath','bath')+row('quick',t('mile'),'star','mile'))
+  return (S.night?'':row('quick',t('solids'),'spoon','solids')+row('quick',t('tummy'),'tummy','tummy')+row('quick',t('bath'),'bath','bath')+row('quick',t('mile'),'star','mile'))
     +row('open-med',t('medicine'),'pill')+row('open-temp',t('temp'),'therm')+(growth?row('open-growth',t('growth'),'sprout'):'')
     +(records?row('open-visit',t('moreVisit'),'cross')+row('open-appointment',t('moreAppt'),'cal'):'')
     +row('open-note',t('note'),'note')+row('open-handoff',t('handoff'),'swap')+row('open-reminder',t('moreRemind'),'clock');
-  return sheetShell(t('logElse'),`<nav class="card nav icons" aria-label="${t('logElse')}"><ul>${rows}</ul></nav>`,null);
+}
+function moreSheet() {
+  return sheetShell(t('logElse'),`<nav class="card nav icons" aria-label="${t('logElse')}"><ul>${moreRowsHTML()}</ul></nav>`,null);
 }
 // Language, units and appearance share one settings card.
 function settingsSheet(s) {
@@ -2052,17 +2204,34 @@ function followStartDay(s,id){
   const day=at>nowM()&&nowM()-(at-1440)<=720?dayISO(-1):dayISO(0);if(day===s.manualDate)return;
   s.manualDate=day;const box=$('[data-fid="manualDate"]');if(box)box.value=day;
 }
+function manualRange(s){
+  const startMin=startMinutes(s.manualDate,s.hour,s.minute,s.period);
+  if(startMin===null)return {startMin:null,startISO:null,endISO:null,dur:null};
+  const startISO=localISOAt(startMin);
+  if(!s.manualMinutesTyped&&'endHour' in s){
+    let endMin=startMinutes(s.manualDate,s.endHour,s.endMinute,s.endPeriod);
+    if(endMin===null)return {startMin,startISO,endISO:null,dur:null};
+    if(endMin<startMin)endMin+=1440;
+    const endISO=localISOAt(endMin);
+    const dur=Math.round((Date.parse(endISO)-Date.parse(startISO))/60000);
+    return {startMin,startISO,endISO,dur};
+  }
+  if(!validNumber(s.manualDuration)||Number(s.manualDuration)>1440)return {startMin,startISO,endISO:null,dur:null};
+  const dur=Number(s.manualDuration);
+  const endISO=new Date(Date.parse(startISO)+Math.round(dur*60000)).toISOString();
+  return {startMin,startISO,endISO,dur};
+}
 function syncRange(id){const s=S.sheet;let len;followStartDay(s,id);followFeedEnd(s,id);
   if(/^manualEnd(Clock|Period)$/.test(id))s.manualMinutesTyped=false;
   if(id==='manualDuration')s.manualMinutesTyped=true;
-  if(s.kind==='feed'&&s.tab==='breast'&&s.manualMinutesTyped&&validNumber(s.manualDuration)&&/^(manualDuration|manualClock|manualPeriod)$/.test(id)){const start=startMinutes(s.manualDate,s.hour,s.minute,s.period);if(start!==null){const x=clockOf(start+ +s.manualDuration);Object.assign(s,{endHour:x.hh,endMinute:x.mm,endPeriod:x.period});const box=$('[data-fid="manualEndClock"]');if(box)box.value=`${x.hh}:${x.mm}`;}len=s.manualDuration;}
-  else if(/^manual(Clock|Period|EndClock|EndPeriod)$/.test(id)&&'endHour' in s){len=s.manualDuration=rangeMinutes(s.hour,s.minute,s.period,s.endHour,s.endMinute,s.endPeriod);const minutes=$('[data-fid="manualDuration"]');if(minutes)minutes.value=len;}
-  else if(/^edit(Clock|Period|EndClock|EndPeriod)$/.test(id)&&'valueEndHour' in s){s.minutesTyped=false;const r=editRange(s);len=s.valueDur=r.end===null||r.start===null?'':String(r.end-r.start);const m=$('[data-fid="valueDur"]');if(m)m.value=len;}
-  else if(id==='valueDur'&&'valueEndHour' in s){s.minutesTyped=true;const r=editRange(s);if(r.start!==null&&validNumber(s.valueDur)){const x=clockOf(Math.round(r.start+ +s.valueDur));Object.assign(s,{valueEndHour:x.hh,valueEndMinute:x.mm,valueEndPeriod:x.period});const box=$('[data-fid="editEndClock"]');if(box)box.value=box.hasAttribute('data-clock-numeric')?`${x.hh}:${x.mm}`:clockText(x.hh,x.mm,x.period);}len=s.valueDur;}
+  if(s.kind==='feed'&&s.tab==='breast'&&s.manualMinutesTyped&&validNumber(s.manualDuration)&&Number(s.manualDuration)<=1440&&/^(manualDuration|manualDate|manualClock|manualPeriod)$/.test(id)){const start=startMinutes(s.manualDate,s.hour,s.minute,s.period);if(start!==null){const endISO=new Date(Date.parse(localISOAt(start))+Math.round(+s.manualDuration*60000)).toISOString(),x=clockOf(instantMinutes(endISO));Object.assign(s,{endHour:x.hh,endMinute:x.mm,endPeriod:x.period});const box=$('[data-fid="manualEndClock"]');if(box)box.value=`${x.hh}:${x.mm}`;}len=s.manualDuration;}
+  else if(/^manual(Date|Clock|Period|EndClock|EndPeriod)$/.test(id)&&'endHour' in s){const r=manualRange(s);len=s.manualDuration=r.dur!==null&&r.dur>=0?String(r.dur):rangeMinutes(s.hour,s.minute,s.period,s.endHour,s.endMinute,s.endPeriod);const minutes=$('[data-fid="manualDuration"]');if(minutes)minutes.value=len;}
+  else if(/^edit(Clock|Period|EndClock|EndPeriod)$/.test(id)&&'valueEndHour' in s){s.minutesTyped=false;const r=editRange(s);len=s.valueDur=r.dur===null?'':String(Math.round(r.dur));const m=$('[data-fid="valueDur"]');if(m)m.value=len;}
+  else if(id==='valueDur'&&'valueEndHour' in s){s.minutesTyped=true;const r=editRange(s);if(r.endISO&&validNumber(s.valueDur)){const x=clockOf(instantMinutes(r.endISO));Object.assign(s,{valueEndHour:x.hh,valueEndMinute:x.mm,valueEndPeriod:x.period});const box=$('[data-fid="editEndClock"]');if(box)box.value=box.hasAttribute('data-clock-numeric')?`${x.hh}:${x.mm}`:clockText(x.hh,x.mm,x.period);}len=s.valueDur;}
   else return;
   const out=$('[data-range-len]');if(out){out.textContent=rangeText(len);out.hidden=allowsZeroLength(s)&&!positive(len);}}
 // All feeds and sleep are edited with an end time; other records keep their own fields.
-function editEnd(e){if(!['feed','bottle','pump','sleep'].includes(e.type))return {};const x=clockOf(e.endISO?instantMinutes(e.endISO):e.t+(+e.dur||0));return {valueEndHour:x.hh,valueEndMinute:x.mm,valueEndPeriod:x.period};}
+function editEnd(e){if(!['feed','bottle','pump','sleep'].includes(e.type))return {};const x=clockOf(e.endISO?instantMinutes(e.endISO):sleepEndOf(e));return {valueEndHour:x.hh,valueEndMinute:x.mm,valueEndPeriod:x.period};}
 // A start plus a length that ends after now. One rule draws the error and updates it while typing.
 const RANGE_KEYS={edit:['editDate','hh','mm','period','valueDur'],quick:['manualDate','hour','minute','period','duration']};
 function rangeLate(s){if(s.kind==='edit')return (positive(s.valueDur)||allowsZeroLength(s)&&validNumber(s.valueDur))&&!validEditRange(s,s.valueDur);const k=RANGE_KEYS[s.kind]||['manualDate','hour','minute','period','manualDuration'];return !(s.kind==='quick'&&s.completed)&&(positive(s[k[4]])||allowsZeroLength(s)&&validNumber(s[k[4]]))&&!validDurationRange(s,...k);}
@@ -2140,16 +2309,38 @@ function editSheet(s) {
 function canDeleteEntry(e){if(e.type==='reminder')return true;const resource=String(e.id).startsWith('app:')?(['bath','tummy'].includes(e.what)?'tummy-times':e.what==='appointment'?'notes':'feedings'):String(e.id).split(':')[0];return resourceAllowed(resource,'delete');}
 function deleteButton(e){return canDeleteEntry(e)?`<button type="button" class="textlink" data-act="delete-entry">${t('deleteShort')}</button>`:'';}
 function exactISOAt(minutes){return new Date(Date.parse(localISOAt(Math.floor(minutes)))+Math.round((minutes-Math.floor(minutes))*60000)).toISOString();}
-const instantMinutes=iso=>(Date.parse(iso)-Date.parse(localISOAt(0)))/60000;
-function loadedEdit(e){if(!['feed','bottle','pump','sleep'].includes(e.type))return {};const expected={start:e.startISO||exactISOAt(e.t),end:e.endISO||exactISOAt(e.t+(+e.dur||0))};return {loadedRange:{date:dayISO(dayOf(e.t)),start:clockOf(instantMinutes(expected.start)),end:clockOf(instantMinutes(expected.end)),expected}};}
+function instantMinutes(iso){
+  const ms=Date.parse(iso);
+  if(!Number.isFinite(ms))return NaN;
+  const c=localClock(iso);
+  return isoDay(c.date)*1440+c.hour24*60+Number(c.minute)+(((ms%60000)+60000)%60000)/60000;
+}
+function loadedEdit(e){
+  if(!['feed','bottle','pump','sleep'].includes(e.type))return {};
+  const start=e.startISO||exactISOAt(e.t);
+  const end=e.endISO||(Number.isFinite(e.tEnd)?exactISOAt(e.tEnd):new Date(Date.parse(start)+Math.round((+e.dur||0)*60000)).toISOString());
+  const startMin=instantMinutes(start),endMin=instantMinutes(end);
+  return {loadedRange:{date:dayISO(dayOf(startMin)),start:clockOf(startMin),end:clockOf(endMin),expected:{start,end}}};
+}
 function unchangedEditClock(s,end){const r=s.loadedRange,c=end?r?.end:r?.start,keys=end?['valueEndHour','valueEndMinute','valueEndPeriod']:['hh','mm','period'];return !!r&&keys.every((key,i)=>s[key]===c[['hh','mm','period'][i]]);}
 function editRange(s){
   const shift=s.loadedRange?(isoDay(s.editDate)-isoDay(s.loadedRange.date))*1440:0;
-  const start=unchangedEditClock(s,false)?instantMinutes(s.loadedRange.expected.start)+shift:startMinutes(s.editDate,s.hh,s.mm,s.period);
-  let end=unchangedEditClock(s,true)?instantMinutes(s.loadedRange.expected.end)+shift:startMinutes(s.editDate,s.valueEndHour,s.valueEndMinute,s.valueEndPeriod);
-  if(!unchangedEditClock(s,true)&&end!==null&&start!==null&&end<start)end+=1440;
-  if(s.minutesTyped&&start!==null&&validNumber(s.valueDur))end=start+ +s.valueDur;  // typed minutes set the end exactly
-  return {start,end};
+  const keepStart=unchangedEditClock(s,false),keepEnd=unchangedEditClock(s,true);
+  const start=keepStart?instantMinutes(s.loadedRange.expected.start)+shift:startMinutes(s.editDate,s.hh,s.mm,s.period);
+  const startISO=start===null||!Number.isFinite(start)?null:(keepStart&&shift===0?s.loadedRange.expected.start:exactISOAt(start));
+  let end=keepEnd?instantMinutes(s.loadedRange.expected.end)+shift:startMinutes(s.editDate,s.valueEndHour,s.valueEndMinute,s.valueEndPeriod);
+  if(!keepEnd&&end!==null&&start!==null&&end<start)end+=1440;
+  let endISO=end===null||!Number.isFinite(end)?null:(keepEnd&&shift===0?s.loadedRange.expected.end:exactISOAt(end));
+  if(s.minutesTyped&&startISO&&validNumber(s.valueDur)){
+    if(Number(s.valueDur)<=1440){
+      endISO=new Date(Date.parse(startISO)+Math.round(Number(s.valueDur)*60000)).toISOString();
+      end=instantMinutes(endISO);
+    }else{
+      endISO=null;end=null;
+    }
+  }
+  const dur=startISO&&endISO?(Date.parse(endISO)-Date.parse(startISO))/60000:null;
+  return {start,end,startISO,endISO,dur};
 }
 function splitDefaults(expected){const start=Date.parse(expected.start)/60000,end=Date.parse(expected.end)/60000,first=Math.floor(start)+1,last=Math.ceil(end)-1;if(last-first<1)return null;const woke=Math.max(first,Math.min(last-1,Math.floor((start+end)/2)));return {wokeAt:new Date(woke*60000).toISOString(),sleptAt:new Date(Math.min(last,woke+10)*60000).toISOString()};}
 function splitButton(e,s){return e.type==='sleep'&&/^sleep:\d+$/.test(String(e.id))&&['view','change','add'].every(action=>resourceAllowed('sleep',action))&&s.loadedRange&&splitDefaults(s.loadedRange.expected)?`<button type="button" class="btn" data-act="split" data-extra>${t('splitSleep')}</button>`:'';}
@@ -2186,8 +2377,15 @@ function editOtherFields(e,s){
 function validNumber(v){return v!==''&&Number.isFinite(+v)&&+v>=0;}
 function startMinutes(date,hour,minute,period){if(!validDate(date)||isoDay(date)< -1095||!Number.isInteger(+hour)||+hour<1||+hour>12||!Number.isInteger(+minute)||+minute<0||+minute>59||!['AM','PM'].includes(period))return null;return isoDay(date)*1440+((+hour%12)+(period==='PM'?12:0))*60+(+minute);}
 function validPointTime(s,dateKey,hourKey,minuteKey,periodKey){const start=startMinutes(s[dateKey],s[hourKey],s[minuteKey],s[periodKey]);return start!==null&&start<=nowM();}
-function validDurationRange(s,dateKey,hourKey,minuteKey,periodKey,durationKey){const start=startMinutes(s[dateKey],s[hourKey],s[minuteKey],s[periodKey]),duration=s[durationKey];return start!==null&&(positive(duration)||allowsZeroLength(s)&&validNumber(duration))&&start+Number(duration)<=nowM();}
-function validEditRange(s,duration){if(s.loadedRange){const r=editRange(s);return r.start!==null&&r.end!==null&&(r.start<r.end||allowsZeroLength(s)&&r.start===r.end)&&r.end<=nowExactM();}const start=startMinutes(s.editDate,s.hh,s.mm,s.period);return start!==null&&positive(duration)&&start+Number(duration)<=nowExactM();}
+function validDurationRange(s,dateKey,hourKey,minuteKey,periodKey,durationKey){
+  if(dateKey==='manualDate'&&durationKey==='manualDuration'&&'endHour' in s&&!s.manualMinutesTyped){
+    const r=manualRange(s);
+    return !!r.startISO&&!!r.endISO&&r.dur!==null&&(r.dur>0||allowsZeroLength(s)&&r.dur===0)&&r.dur<=1440&&Date.parse(r.endISO)<=Date.now();
+  }
+  const start=startMinutes(s[dateKey],s[hourKey],s[minuteKey],s[periodKey]),duration=s[durationKey];
+  return start!==null&&(positive(duration)||allowsZeroLength(s)&&validNumber(duration))&&Number(duration)<=1440&&Date.parse(localISOAt(start))+Math.round(Number(duration)*60000)<=Date.now();
+}
+function validEditRange(s,duration){if(s.loadedRange){const r=editRange(s);if(!r.startISO||!r.endISO)return false;const sMs=Date.parse(r.startISO),eMs=Date.parse(r.endISO);return (sMs<eMs||allowsZeroLength(s)&&sMs===eMs)&&eMs-sMs<=86400000&&eMs<=Date.now();}const start=startMinutes(s.editDate,s.hh,s.mm,s.period);return start!==null&&positive(duration)&&Number(duration)<=1440&&Date.parse(exactISOAt(start))+Math.round(Number(duration)*60000)<=Date.now();}
 function rangeStart(s,dateKey,hourKey,minuteKey,periodKey){return startMinutes(s[dateKey],s[hourKey],s[minuteKey],s[periodKey]);}
 function addTime(s,duration=0){return s.timeEdited?rangeStart(s,'manualDate','hour','minute','period'):nowExactM()-duration;}
 function validDate(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;const [y,m,d]=v.split('-').map(Number),x=new Date(Date.UTC(y,m-1,d));return x.getUTCFullYear()===y&&x.getUTCMonth()===m-1&&x.getUTCDate()===d;}
@@ -2221,21 +2419,30 @@ const SHEETS = {split:splitSheet, discard:discardSheet, edit:editSheet, quick: q
 
 /* ---------- actions ---------- */
 function localISOAt(offsetMinutes) {
+  const utcMs=(y,m,d,h=0,mi=0)=>{const dt=new Date(0);dt.setUTCFullYear(y,m-1,d);dt.setUTCHours(h,mi,0,0);return dt.getTime();};
   const date=dayISO(Math.floor(offsetMinutes/1440)),minute=((Math.floor(offsetMinutes)%1440)+1440)%1440;
-  const [year,month,day]=date.split('-').map(Number),hour=Math.floor(minute/60),mins=minute%60,wanted=Date.UTC(year,month-1,day,hour,mins);
+  const [year,month,day]=date.split('-').map(Number),hour=Math.floor(minute/60),mins=minute%60,wanted=utcMs(year,month,day,hour,mins);
   let instant=wanted;
   const partsFmt=new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-  for(let i=0;i<3;i++){
-    const parts=partsFmt.formatToParts(new Date(instant)),get=k=>+parts.find(p=>p.type===k).value;
-    const seen=Date.UTC(get('year'),get('month')-1,get('day'),get('hour'),get('minute'));
-    const delta=wanted-seen;if(!delta)break;instant+=delta;
+  const seenAt=ms=>{const parts=partsFmt.formatToParts(new Date(ms)),get=k=>+parts.find(p=>p.type===k).value;return utcMs(get('year'),get('month'),get('day'),get('hour'),get('minute'));};
+  for(let i=0;i<4;i++){
+    const delta=wanted-seenAt(instant);if(!delta)return new Date(instant).toISOString();instant+=delta;
   }
-  return new Date(instant).toISOString();
+  let lo=Math.floor(instant/60000),hi=lo;
+  if(seenAt(lo*60000)<wanted){for(let step=0;step<4&&seenAt(hi*60000)<wanted;step++)hi+=60;}
+  else{for(let step=0;step<4&&seenAt(lo*60000)>=wanted;step++)lo-=60;}
+  if(!(seenAt(lo*60000)<wanted&&seenAt(hi*60000)>=wanted))return new Date(instant).toISOString();
+  while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(seenAt(mid*60000)<wanted)lo=mid;else hi=mid;}
+  return new Date(hi*60000).toISOString();
 }
 function eventForAPI(event) {
   const body={...event};delete body.id;delete body.by;delete body.t;delete body.sid;delete body.photoFile;delete body.timeISO;
   const at=typeof event.time==='string'&&Number.isFinite(Date.parse(event.time))?event.time:exactISOAt(event.t??nowExactM());body.time=at;
-  if(Number.isFinite(+event.dur)&&event.dur!=null){body.start=at;body.end=exactISOAt((event.t??nowExactM())+Number(event.dur));body.duration=Number(event.dur);delete body.dur;}
+  if(typeof event.end==='string'&&Number.isFinite(Date.parse(event.end))){
+    body.start=at;body.end=event.end;body.duration=Math.round((Date.parse(event.end)-Date.parse(at))/60000);delete body.dur;
+  }else if(Number.isFinite(+event.dur)&&event.dur!=null){
+    body.start=at;body.end=new Date(Date.parse(at)+Math.round(Number(event.dur)*60000)).toISOString();body.duration=Number(event.dur);delete body.dur;
+  }
   if(event.photo&&String(event.photo).startsWith('blob:'))delete body.photo;
   return body;
 }
@@ -2321,6 +2528,23 @@ function localClock(iso){
 }
 function releasePreview(sheet){if(sheet?.photo?.startsWith?.('blob:'))URL.revokeObjectURL(sheet.photo);if(sheet)sheet.photoFile=null;}
 function releaseDraft(draft){releasePreview(draft);if(draft?.kind==='discard')releaseDraft(draft.draft);}
+function applyPartialGrowth(sheet,result){
+  if(!sheet||sheet.kind!=='growth'||!Array.isArray(result?.savedIds)||!result.savedIds.length)return null;
+  const savedNames=[];
+  let weightSaved=false;
+  for(const id of result.savedIds){
+    if(String(id).startsWith('weight:')){sheet.weight='';weightSaved=true;savedNames.push(t('weight'));}
+    else if(String(id).startsWith('height:')){sheet.length='';savedNames.push(t('length'));}
+    else if(String(id).startsWith('head-circumference:')){sheet.head='';savedNames.push(t('head'));}
+  }
+  if(weightSaved&&sheet.recumbent===true&&positive(sheet.length)){
+    const pairId=result.operationId||sheet._operationId;
+    if(pairId)sheet._growthPair=pairId;
+  }
+  delete sheet._preparedEvents;
+  growthChanged();
+  return savedNames.length?t('partialGrowthSaved',savedNames.join(', '),result.error||t('saveFailed')):null;
+}
 function finalOperation(result,label,context={}){
   const id=result.operationId||context.operationId;
   // A save with no state in its reply still makes an older state request out of date.
@@ -2347,7 +2571,11 @@ function finalOperation(result,label,context={}){
     S.pendingSheetOperation=null;S.retrySame=null;S.retryAction=null;delete S.pendingOps[id];clearOwnToast(id);clearOperation(context.operationOwner);context.release?.();if(context.onTerminal)context.onTerminal(result);S.message='';render();return;
   }
   if(result.status==='failed'){
-    S.pendingSheetOperation=null;S.retrySame=null;S.retryAction=null;delete S.pendingOps[id];clearOwnToast(id);clearOperation(context.operationOwner);context.release?.();if(context.onTerminal)context.onTerminal(result);S.message=S.writeError=writeErrorText({...result,message:result.error});render();return;
+    const partialMsg=applyPartialGrowth(context.sheet,result);
+    S.pendingSheetOperation=null;S.retrySame=null;S.retryAction=null;delete S.pendingOps[id];clearOwnToast(id);clearOperation(context.operationOwner);context.release?.();if(context.onTerminal)context.onTerminal(result);
+    if(partialMsg){S.partialMessage=partialMsg;S.writeError='';S.message=partialMsg;}
+    else{S.partialMessage='';S.message=S.writeError=writeErrorText({...result,message:result.error});}
+    render();return;
   }
 }
 function offerDetails(entryId,label){S.message='';setToast(label,null,null,false,{editId:entryId});}
@@ -2362,6 +2590,7 @@ function offerDetailsWhenSaved(id,label){
 function announceSaved(result,id,label,context){
   // One hop for one save, here where every save ends. The toast and the plain message are only words.
   setTimeout(()=>LittleDaysBunny.react(),60);
+  if(result.nextTimerFailed){const key=result.nextTimerAmbiguous?'switchNextAmbiguous':'switchNextFailed';S.message=t(key);showDone(()=>t(key));return;}
   if(result.sleepDiscarded)label=()=>ft('sleepDiscarded');
   if(result.sleepEnded)label=()=>ft('autoSleepEnded');
   if(context.detailsToast&&result.id&&offerDetailsWhenSaved(result.id,label))return;
@@ -2405,18 +2634,21 @@ async function acceptWrite(result,label,context={}){
   if(result.status==='saved'){finalOperation(result,label,context);return true;}
   if(result.status==='pending'||result.status==='finishing'){void pollOperation(result,label,context).catch(error=>{S.message=error.message||t('pollFailed');S.pendingSheetOperation=null;render();});return false;}
   if(result.status==='cancelled'){finalOperation(result,label,context);return false;}
-  if(result.status==='failed'){clearOperation(context.operationOwner);context.release?.();throw Object.assign(new Error(result.error||t('saveFailed')),{knownTerminal:true,code:result.code,conflicts:result.conflicts});}
+  if(result.status==='failed'){
+    if(result.partial&&Array.isArray(result.savedIds)&&result.savedIds.length){finalOperation(result,label,context);return false;}
+    clearOperation(context.operationOwner);context.release?.();throw Object.assign(new Error(result.error||t('saveFailed')),{knownTerminal:true,code:result.code,conflicts:result.conflicts});
+  }
   throw new Error(t('unknownSave'));
 }
 async function addEntries(list,label,photoFile=null,opts={}) {
   const draft=S.sheet,ctx={sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!photoFile,operationOwner:draft,...opts};
-  S.busy=true;S.message='';render();
+  S.busy=true;S.message='';S.partialMessage='';render();
   try{
     const bodies=draft?(draft._preparedEvents||(draft._preparedEvents=list.map(event=>withLoggedBy(eventForAPI(event),draft)))):list.map(eventForAPI);let last=null;
     for(let i=0;i<bodies.length;i++){const body=bodies[i],op=operationFor(draft||list[i]);last=photoFile?await LittleDaysAPI.writes.savePhoto(body,photoFile,op):await LittleDaysAPI.writes.createEntry(body,op);if(last.status!=='saved'){if(last.status==='pending'||last.status==='finishing')break;await acceptWrite(last,label,ctx);return;}applyServerData(last.state);}
     if(!last)throw new Error(t('saveFailed'));
     const ok=await acceptWrite(last,label,ctx);
-    if(!ok&&(last.status==='failed'||last.status==='cancelled'))S.message=last.error||t('saveFailed');
+    if(!ok&&(last.status==='failed'||last.status==='cancelled')&&!last.partial)S.message=last.error||t('saveFailed');
   }catch(error){
     await recoverWrite(error,label,{...ctx,retry:()=>addEntries(list,label,photoFile,opts)});
   }finally{S.busy=false;render();}
@@ -2430,17 +2662,23 @@ function flagBottle(s){
 }
 async function saveFeed(s){
   if(s.early==='switch')return switchFeed(false,s.nextFeed);
-  if(s.tab==='breast'&&s.manual&&s.manualSide&&validDurationRange(s,'manualDate','hour','minute','period','manualDuration')){const start=rangeStart(s,'manualDate','hour','minute','period');return addEntries([{type:'feed',side:s.manualSide,dur:+s.manualDuration,t:start,note:s.note||''}],()=>t('savedFeed'));}
+  if(s.tab==='breast'&&s.manual&&s.manualSide&&validDurationRange(s,'manualDate','hour','minute','period','manualDuration')){const r=manualRange(s);return addEntries([{type:'feed',side:s.manualSide,dur:r.dur,t:r.startMin,time:r.startISO,end:r.endISO,note:s.note||''}],()=>t('savedFeed'));}
   if(s.tab==='bottle'&&!bottleOk(s))return flagBottle(s);
-  if(s.tab==='bottle'&&bottleOk(s))return addEntries([{type:'bottle',ml:s.ml,milk:s.milk,note:s.note||'',dur:+s.manualDuration,t:addTime(s,+s.manualDuration)}],()=>t('savedBottle',fmtVol(s.ml)));
+  if(s.tab==='bottle'&&bottleOk(s)){
+    const ranged=s.timeEdited||s.endEdited?manualRange(s):null;
+    return addEntries([{type:'bottle',ml:s.ml,milk:s.milk,note:s.note||'',...(ranged?.startISO&&ranged?.endISO?{dur:ranged.dur,t:ranged.startMin,time:ranged.startISO,end:ranged.endISO}:{dur:+s.manualDuration,t:addTime(s,+s.manualDuration)})}],()=>t('savedBottle',fmtVol(s.ml)));
+  }
   if(s.tab==='pump'&&S.pumpRun)return stopTimer('pump');
-  if(s.tab==='pump'&&s.pL+s.pR>0&&pumpTimeOk(s))return addEntries([{type:'pump',leftMl:s.pL,rightMl:s.pR,dur:+s.manualDuration,note:s.note||'',t:addTime(s,+s.manualDuration)}],()=>t('savedPump',fmtVol(s.pL+s.pR)));
+  if(s.tab==='pump'&&s.pL+s.pR>0&&pumpTimeOk(s)){
+    const ranged=s.timeEdited||s.endEdited?manualRange(s):null;
+    return addEntries([{type:'pump',leftMl:s.pL,rightMl:s.pR,note:s.note||'',...(ranged?.startISO&&ranged?.endISO?{dur:ranged.dur,t:ranged.startMin,time:ranged.startISO,end:ranged.endISO}:{dur:+s.manualDuration,t:addTime(s,+s.manualDuration)})}],()=>t('savedPump',fmtVol(s.pL+s.pR)));
+  }
 }
 async function saveSleep(s){
   if(s.manual)syncManualNap(s);
   if(!s.manual&&S.sleepRun&&s.early==='sleep')return changeStart('sleep');
   if(!s.manual&&S.sleepRun&&canStopRun(S.sleepRun)){return stopTimer('sleep');}
-  if(s.manual&&s.nap!==null&&validDurationRange(s,'manualDate','hour','minute','period','manualDuration')){const start=rangeStart(s,'manualDate','hour','minute','period');return addEntries([{type:'sleep',dur:+s.manualDuration,nap:s.nap,t:start,note:s.note||''}],()=>t('savedSleep'));}
+  if(s.manual&&s.nap!==null&&validDurationRange(s,'manualDate','hour','minute','period','manualDuration')){const r=manualRange(s);return addEntries([{type:'sleep',dur:r.dur,nap:s.nap,t:r.startMin,time:r.startISO,end:r.endISO,note:s.note||''}],()=>t('savedSleep'));}
   if(!s.manual&&s.nap!==null)return startTimer({kind:'sleep',nap:s.nap,note:s.note||''});
 }
 async function saveQuick(s){
@@ -2461,7 +2699,7 @@ function editForAPI(e,s){
   const body=withLoggedBy(eventForAPI(e),s);
   if(e.type==='med'&&s.loadedTime?.timeISO&&s.editDate===s.loadedTime.date&&s.hh===s.loadedTime.hh&&s.mm===s.loadedTime.mm&&s.period===s.loadedTime.period)body.time=s.loadedTime.timeISO;
   if(!s.loadedRange)return body;
-  const r=editRange(s);return {...body,time:exactISOAt(r.start),start:exactISOAt(r.start),end:exactISOAt(r.end),duration:r.end-r.start,expected:s.loadedRange.expected};
+  const r=editRange(s);return {...body,time:r.startISO,start:r.startISO,end:r.endISO,duration:r.dur,expected:s.loadedRange.expected};
 }
 async function saveEdit(s){const original=findEntry(s.id);if(!original||!validEdit(original,s))return;const e={...original};editBase(e,s);editEntryValues(e,s);let body=e.type==='reminder'?reminderPayload(s.valueRecipient,s.valueWhat,s.valueDate,s.valueHour,s.valueMinute,s.valuePeriod,s.valueEnabled):editForAPI(e,s);if((e.type==='note'||e.what==='mile')&&s.photoRemoved&&!s.photoFile)body.removePhoto=true;body=s._preparedBody||(s._preparedBody=body);
   const draft=S.sheet,op=operationFor(s);S.busy=true;S.message='';render();try{const result=e.type==='reminder'?await LittleDaysAPI.writes.saveReminder(e.id,body,op):draft.photoFile?await LittleDaysAPI.writes.savePhoto({...body,id:e.id},draft.photoFile,op):await LittleDaysAPI.writes.updateEntry(e.id,body,op);const ctx={sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!(draft.photoFile||body.removePhoto||original.photo),operationOwner:s,growth:e.type==='growth'};await acceptWrite(result,()=>t('saved'),ctx);}catch(error){await recoverWrite(error,()=>t('saved'),{sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!(draft.photoFile||body.removePhoto||original.photo),operationOwner:s,growth:e.type==='growth',retry:()=>saveEdit(s)});}finally{S.busy=false;render();}}
@@ -2501,7 +2739,7 @@ async function saveGrowth(s){
   if(resourceAllowed('weight','add')&&positive(s.weight))e.kg=s.wu==='lb'?+s.weight*OZ_KG*16:+s.weight;
   if(resourceAllowed('height','add')&&positive(s.length))e.cm=s.lu==='in'?+s.length*2.54:+s.length;
   if(resourceAllowed('head-circumference','add')&&positive(s.head))e.head=s.hu==='in'?+s.head*2.54:+s.head;
-  if(e.kg&&e.cm&&s.recumbent===true)e.recumbent=true;
+  if(e.cm&&s.recumbent===true&&(e.kg||s._growthPair)){e.recumbent=true;if(s._growthPair)e.growthPair=s._growthPair;}
   if(e.kg||e.cm||e.head)return addEntries([e],()=>t('savedItem',t('growth')),null,{growth:true});
 }
 async function saveReminder(s){const draft=S.sheet,body=reminderPayload(s.recipient,s.what,s.date,s.hour,s.minute,s.period,s.enabled),op=operationFor(s);S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveReminder(s.id||null,body,op);await acceptWrite(result,()=>t('reminderLimited'),{sheet:draft,close:true,operationOwner:s});}catch(error){await recoverWrite(error,()=>t('reminderLimited'),{sheet:draft,close:true,operationOwner:s,retry:()=>saveReminder(s)});}finally{S.busy=false;render();}}
@@ -2715,7 +2953,7 @@ function viewAction(a,arg){const s=S.sheet;switch(a){
     case 'normal': S.sheet = {kind: 'normal', chart: arg}; break;
     case 'photo': pickPhoto(arg); break;
     case 'photos-older': void loadPhotos(true); break;
-    case 'tab': S.tab = arg;queueMicrotask(()=>openedTab(arg));break;
+    case 'tab': if(S.tab===arg){const sc=$('[data-scroll]');if(sc)sc.scrollTop=0;}else{S.tab=arg;queueMicrotask(()=>openedTab(arg));}break;
     case 'undo': saveUndo(); return true;
     case 'lang': S.lang = arg; break;
     case 'night': S.night = !S.night; break;
@@ -2825,13 +3063,14 @@ function appHTML() {
   // The Crying screens, Reports sheets, and Extras layers sit on top of the app like a form.
   const cry=LittleDaysCryUI.layerHTML(),reports=LittleDaysReportsUI.layerHTML(),extras=LittleDaysExtrasUI.layerHTML(),layerOpen=LittleDaysCryUI.open()||LittleDaysReportsUI.open()||LittleDaysExtrasUI.open();
   const cls=(S.night?'app phone night':'app phone')+(S.sheet&&!['discard','confirm','normal'].includes(S.sheet.kind)||layerOpen?' form-open':'');
-  const titles={log:'tabLog',charts:'tabCharts',photos:'tabPhotos',chat:'askAI'};
-  // Every screen but Home has the same title bar. Ask keeps its own Home action (it puts focus back on the Ask button on Home) and a focusable title.
-  const chat=S.tab==='chat',home=chat?'data-act="chat-back"':'data-act="tab" data-arg="home"',h1=chat?' id="chat-title" data-focus="chat-title" tabindex="-1"':'';
-  const top=S.tab==='home'?'':`<header class="bar screen-top"><button type="button" class="back" ${home}>${glyph('back')}${t('tabHome')}</button><h1${h1}>${t(titles[S.tab]||'tabHome')}</h1>${S.tab==='log'?tlBarEnd():''}</header>`;
-  // The chat scrolls its own thread, so it skips the shared scroll area and the dock.
-  const screen=S.tab==='home'?homeHTML():S.tab==='log'?timelineHTML():S.tab==='charts'?chartsHTML():photosHTML();
-  const body=S.tab==='chat'?chatHTML():`<div class="scroll" data-scroll="${S.tab}">${screen}</div>${S.tab==='home'&&!S.sheet&&!layerOpen?dockHTML():''}`;
+  const titles={log:'tabLog',charts:'tabCharts',photos:'tabPhotos',more:'tabMore',chat:'askAI'};
+  // Peer bottom tabs keep a clean title bar with no redundant Home button; Ask AI keeps its back button and hides the bottom bar so the composer sits at the bottom.
+  const chat=S.tab==='chat',h1=chat?' id="chat-title" data-focus="chat-title" tabindex="-1"':'';
+  const topLeft=chat?`<button type="button" class="back" data-act="chat-back">${glyph('back')}${t(S.chatBackTab==='more'?'tabMore':'tabHome')}</button>`:'<span></span>';
+  const top=S.tab==='home'?'':`<header class="bar screen-top">${topLeft}<h1${h1}>${t(titles[S.tab]||'tabHome')}</h1>${S.tab==='log'?tlBarEnd():'<span></span>'}</header>`;
+  // The chat scrolls its own thread, so it skips the shared scroll area, the dock, and the bottom tab bar.
+  const screen=S.tab==='home'?homeHTML():S.tab==='log'?timelineHTML():S.tab==='charts'?chartsHTML():S.tab==='more'?moreTabHTML():photosHTML();
+  const body=chat?chatHTML():`<div class="scroll" data-scroll="${S.tab}">${screen}</div>${S.tab==='home'&&!S.sheet&&!layerOpen?dockHTML():''}${tabBarHTML()}`;
   return `<div class="${cls}" lang="${S.lang}"><input id="retry-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" hidden><div class="main" ${S.sheet||S.confirmStop||layerOpen?'inert':''}>${top}${body}</div>${S.confirmStop||LittleDaysCryUI.sheetOpen()?sh.replace('data-sheet','inert data-sheet'):sh}${cry}${reports}${extras}${toast}${confirmStopHTML()}</div>`;
 }
 const keyOf = e => e && e.dataset ? (e.dataset.focus ? 'focus|' + e.dataset.focus : e.dataset.act ? e.dataset.act + '|' + (e.dataset.arg || '') : e.dataset.fid ? 'fid|' + e.dataset.fid : '') : '';
@@ -2840,9 +3079,10 @@ const byKey = k => k && [...document.querySelectorAll('[data-act],[data-fid],[da
 function messageHTML() {
   if(!S.message&&!S.retryAction)return '';
   const uncertain=['pollFailed','unknownSave','saveNotConfirmed','retrySame','photoRetry','reviewConflict'].some(key=>S.message===t(key));
-  const failed=!uncertain&&!!S.message&&(S.message===t('saveFailed')||S.message===S.writeError);
-  const alert=failed||uncertain;
-  const label=failed?t('notSaved'):t('saveNotConfirmed');
+  const partial=!!S.partialMessage&&S.message===S.partialMessage;
+  const failed=!uncertain&&!partial&&!!S.message&&(S.message===t('saveFailed')||S.message===S.writeError);
+  const alert=failed||uncertain||partial;
+  const label=partial?t('partialSavedTitle'):failed?t('notSaved'):t('saveNotConfirmed');
   return `<div class="status-message${alert?' save-error':''}" data-status role="${alert?'alert':'status'}">${alert?ic('warn'):''}<div>${alert?`<strong>${label}</strong>`:''}${S.message!==label?`<p>${esc(S.message===W.chooseLoggedBy[0]?t('chooseLoggedBy'):S.message)}</p>`:''}</div>${S.retryAction?`<button type="button" class="btn" data-act="retry-write">${S.retryLabel||t('retry')}</button>`:''}</div>`;
 }
 let chartDrag = null;
@@ -2948,11 +3188,28 @@ function trapTab(ev,selector){
 // A redraw (for example, another phone's record) keeps the text and caret of the field being typed in,
 // and does not select it the way a tap does.
 let refocusing = false;
-const typedField = el => el?.matches?.('input[type="text"],textarea') ? {value: el.value, start: el.selectionStart, end: el.selectionEnd, dir: el.selectionDirection} : null;
+const EDITABLE_INPUT = 'input:not([type]),input[type="text"],input[type="search"],input[type="number"],input[type="date"],input[type="time"],textarea';
+const typedField = el => {
+  if (!el?.matches?.(EDITABLE_INPUT)) return null;
+  const selectable = el.matches('input:not([type]),input[type="text"],input[type="search"],textarea');
+  return {value: el.value, selectable, start: selectable ? el.selectionStart : null, end: selectable ? el.selectionEnd : null, dir: selectable ? el.selectionDirection : null};
+};
 function refocus(key, typed) {
   const el = byKey(key); if (!el) return;
   refocusing = true; el.focus({preventScroll: true}); refocusing = false;
-  if (typed && el.matches('input[type="text"],textarea')) { el.value = typed.value; el.setSelectionRange(typed.start, typed.end, typed.dir); }
+  if (typed && el.matches(EDITABLE_INPUT)) {
+    if (el.type === 'number') { el.value = ''; el.value = typed.value; }
+    else if (el.value !== typed.value) { el.value = typed.value; }
+    if (typed.selectable && typed.start != null && typed.end != null) {
+      try { el.setSelectionRange(typed.start, typed.end, typed.dir || 'none'); } catch {}
+    }
+  }
+}
+function sheetScrollKey(sb) {
+  if (!sb) return '';
+  const host = sb.closest('[data-scroll-key],[data-sheet],[data-cry-screen],[data-report],.formscreen,.bsheet');
+  if (!host) return '';
+  return host.getAttribute('data-scroll-key') || `screen:${host.getAttribute('key') || host.getAttribute('data-cry-screen') || host.getAttribute('data-report') || host.getAttribute('data-kind') || host.getAttribute('aria-label') || host.querySelector('h1,h2')?.textContent?.trim() || ''}`;
 }
 // The phone's photo picker belongs to one file input. A redraw that swaps in a new input would send the chosen photo to a
 // node that is no longer on the page, so the input with the picker open moves into the new screen instead.
@@ -2962,6 +3219,7 @@ document.addEventListener('cancel',ev=>{if(ev.target?.type==='file')S.overlayClo
 function syncBarScroll(sc){const bar=$('.main>.bar');if(bar)bar.classList.toggle('is-scrolled',!!sc&&sc.scrollTop>4);}
 document.addEventListener('scroll',ev=>{if(ev.target?.matches?.('[data-scroll]'))syncBarScroll(ev.target);},true);
 function render() {
+  syncDayAxis();
   LittleDaysCryUI.checkOwner();  // each sign-in, switch and sign-out stops the last adult's cry queues and recordings
   LittleDaysReportsUI.checkOwner();
   LittleDaysExtrasUI.checkOwner();
@@ -2974,7 +3232,7 @@ function render() {
   LittleDaysBunny.release();
   syncTheme();
   const key = keyOf(document.activeElement), typed = typedField(document.activeElement);
-  const sc = $('[data-scroll]'), st = sc ? sc.scrollTop : 0, sb = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'), sbt = sb ? sb.scrollTop : 0, hadSheet = !!sb;
+  const sc = $('[data-scroll]'), st = sc ? sc.scrollTop : 0, sb = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'), sbt = sb ? sb.scrollTop : 0, sbKey = sheetScrollKey(sb);
   const tableScroll=[...document.querySelectorAll('[data-chart-numbers]')].map(el=>({kind:el.dataset.chartNumbers,open:el.open,left:el.querySelector('.chart-table-scroll').scrollLeft}));
   const status=$('#shell-status');if(status){status.innerHTML=S.sheet||S.auth==='login'||S.auth==='error'?'':messageHTML();status.className=status.innerHTML?'shell-status':'';}
   if(S.auth==='loading'){ document.documentElement.lang=S.lang; $('#stage').innerHTML=`<div class="shell-card loading" role="status">${t('loading')}</div>`; return; }
@@ -2987,7 +3245,7 @@ function render() {
   const sc2 = $('[data-scroll]'); if (sc2 && sc2.dataset.scroll === sc?.dataset.scroll) sc2.scrollTop = st;
   syncBarScroll(sc2);
   LittleDaysBunny.scan();
-  const sb2 = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'); if (sb2 && hadSheet) sb2.scrollTop = sbt;
+  const sb2 = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'); if (sb2 && sbKey && sbKey === sheetScrollKey(sb2)) sb2.scrollTop = sbt;
   if(S.busy||S.pendingSheetOperation){document.querySelectorAll('[data-sheet] input,[data-sheet] select,[data-sheet] textarea,[data-sheet] button').forEach(el=>{if(!S.busy&&!hasUnresolvedSheet(S.sheet)&&el.matches('[data-act="delete-entry"]')||el.closest('.settings-card')||el.matches('[data-act="retry-write"]')||el.matches('.portrait-file')&&portraitOpen()&&!S.pendingSheetOperation)return;const retrying=S.retrySame&&(S.retrySame===S.sheet||S.sheet?.kind==='discard'&&S.sheet.draft===S.retrySame),retrySave=retrying&&el.matches('[data-act="save"]'),discardControl=retrying&&['cancel','keep','discard'].includes(el.dataset.act);if(!retrySave&&!discardControl&&!el.matches('[data-act="undo"]'))el.disabled=true;});}
   const kind = S.sheet ? S.sheet.kind : null;
   if (kind && kind !== lastSheetKind) { const c = $('[data-sheet] [data-act="cancel"]') || $('[data-sheet] button:not([disabled])'); if (c) c.focus({preventScroll: true}); }   // a new sheet starts on Cancel; a confirm with no Cancel starts on its first button
@@ -3112,7 +3370,7 @@ function updateDayTotals(){
   if(!S.run&&!S.sleepRun)return;
   updateTimelineTotals();
 }
-function updateTimerDisplays(){if(document.hidden)return;updateDayTotals();document.querySelectorAll('[data-live="run"]').forEach(e=>{if(S.run)e.textContent=mmss(timerElapsed(S.run));});document.querySelectorAll('[data-live="runclock"]').forEach(e=>{if(S.run)e.textContent=runClock(timerElapsed(S.run));});document.querySelectorAll('[data-live="sleep"]').forEach(e=>{if(S.sleepRun)e.textContent=mmss(timerElapsed(S.sleepRun));});document.querySelectorAll('[data-live="pump"]').forEach(e=>{if(S.pumpRun)e.textContent=mmss(timerElapsed(S.pumpRun));});}
+function updateTimerDisplays(){if(document.hidden)return;syncDayAxis();updateDayTotals();document.querySelectorAll('[data-live="run"]').forEach(e=>{if(S.run)e.textContent=mmss(timerElapsed(S.run));});document.querySelectorAll('[data-live="runclock"]').forEach(e=>{if(S.run)e.textContent=runClock(timerElapsed(S.run));});document.querySelectorAll('[data-live="sleep"]').forEach(e=>{if(S.sleepRun)e.textContent=mmss(timerElapsed(S.sleepRun));});document.querySelectorAll('[data-live="pump"]').forEach(e=>{if(S.pumpRun)e.textContent=mmss(timerElapsed(S.pumpRun));});}
 setInterval(updateTimerDisplays,1000);
 setInterval(updateCountdowns,250);
 syncTheme(); boot();

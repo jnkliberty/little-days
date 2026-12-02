@@ -229,15 +229,55 @@ def check_sleep_eating_and_30d(browser, base):
     focused = p.evaluate("document.activeElement?.dataset?.arg || ''")
     check(f'Closing report returns focus to opener ({focused})', focused == 'sleep')
 
-    # Eating: day 17 CDC 8-12 band, gaps, side balance
+    # Eating: day 17 CDC 8-12 band, gaps, side balance, 3-way feed legend
     p.click('[data-act="report-open"][data-arg="eating"]')
     p.locator('.rp-sheet[data-kind="report-eating"] .rp-balance').wait_for()
     etext = p.locator('.rp-sheet').inner_text()
+    elegend = [s.strip() for s in p.locator('.rp-sheet .legend li').all_text_contents()]
     check('Eating day 17: CDC band, side balance, feed gaps, Babies vary',
           p.locator('.rp-sheet .nr-band').count() >= 1 and 'Nursing side balance' in etext and 'Feed gaps' in etext and VARY['en'] in etext and not WORDS.search(etext))
+    check(f'Eating untyped-bottle legend hides Formula ({elegend})',
+          elegend == ['Nursing', 'Bottle'] and 'Formula' not in etext)
     # Adult switch closes open report (checkOwner)
     p.evaluate("()=>{S.me={id:'adult:2',name:'Sage'};render()}")
     check('Adult switch closes open report sheet cleanly', p.locator('.rp-sheet').count() == 0)
+    p.context.close()
+
+    # Breast-milk-only bottles: Eating legend names Nursing + Breast milk (bottle) and hides Formula
+    bm_entries = [
+        {'id': 'b-nurse', 'type': 'feed', 'side': 'L', 'dur': 15, 't': -1440 + 500, 'by': 'Rowan'},
+        {'id': 'b-bm', 'type': 'bottle', 'ml': 110, 'unit': 'ml', 'milk': 'breast', 't': -1440 + 660, 'by': 'Rowan'},
+    ]
+    p, _, _ = setup_page(browser, base, '2026-11-23T09:30:00-06:00', entries=bm_entries)
+    open_charts(p)
+    p.click('[data-act="report-open"][data-arg="eating"]')
+    p.locator('.rp-sheet .legend').wait_for()
+    bmlegend = [s.strip() for s in p.locator('.rp-sheet .legend li').all_text_contents()]
+    bmtext = p.locator('.rp-sheet').inner_text()
+    check(f'Eating breast-milk-only legend hides Formula and names Nursing + Breast milk (bottle): {bmlegend}',
+          bmlegend == ['Nursing', 'Breast milk (bottle)'] and 'breast milk' in bmtext and 'Formula' not in bmtext)
+    p.context.close()
+
+    # Mixed breast milk + formula: Eating legend reveals Formula and Doctor visit separates both milk types
+    mixed_entries = [
+        {'id': 'm-nurse', 'type': 'feed', 'side': 'L', 'dur': 15, 't': -1440 + 500, 'by': 'Rowan'},
+        {'id': 'm-bm', 'type': 'bottle', 'ml': 90, 'unit': 'ml', 'milk': 'breast', 't': -1440 + 660, 'by': 'Rowan'},
+        {'id': 'm-fm', 'type': 'bottle', 'ml': 60, 'unit': 'ml', 'milk': 'formula', 't': -1440 + 840, 'by': 'Rowan'},
+    ]
+    p, _, _ = setup_page(browser, base, '2026-11-23T09:30:00-06:00', entries=mixed_entries)
+    open_charts(p)
+    p.click('[data-act="report-open"][data-arg="eating"]')
+    p.locator('.rp-sheet .legend').wait_for()
+    mlegend = [s.strip() for s in p.locator('.rp-sheet .legend li').all_text_contents()]
+    mtext = p.locator('.rp-sheet').inner_text()
+    check(f'Eating mixed feeds shows Nursing, Breast milk (bottle), Formula ({mlegend})',
+          mlegend == ['Nursing', 'Breast milk (bottle)', 'Formula'] and 'breast milk' in mtext and 'formula' in mtext.lower())
+    p.click('[data-act="report-close"]')
+    p.click('[data-act="report-open"][data-arg="doctor"]')
+    p.locator('.rp-sheet .rp-day-list').wait_for()
+    dtext = p.locator('.rp-sheet .rp-day-list').inner_text()
+    check('Doctor visit day-by-day splits nursing, breast milk bottle, and formula',
+          '1 nursing, 1 breast milk bottle, 1 formula' in dtext and '90' in dtext and '60' in dtext)
     p.context.close()
 
     # Sleep at day 150 -> AASM 12-16 h band
@@ -295,7 +335,7 @@ def check_doctor_print_csv_es_dim_perms(browser, base):
     href14 = p.locator('[data-act="report-csv"]').get_attribute('href')
     check(f'Doctor visit 14d CSV link ({href14})', href14 == '/api/export?from=2026-11-09&to=2026-11-23')
 
-    # Verify print media hides background app, back button, chips, and actions
+    # Verify print media hides background app, back button, chips, and actions, and unclips .page
     p.emulate_media(media='print')
     pr = p.evaluate("""() => ({
       main: getComputedStyle(document.querySelector('.main')).display,
@@ -303,9 +343,13 @@ def check_doctor_print_csv_es_dim_perms(browser, base):
       chips: getComputedStyle(document.querySelector('.rp-period-chips')).display,
       actions: getComputedStyle(document.querySelector('.rp-actions')).display,
       sheet: getComputedStyle(document.querySelector('.rp-sheet')).position,
+      pageOverflow: getComputedStyle(document.querySelector('.page')).overflow,
+      pageMaxW: getComputedStyle(document.querySelector('.page')).maxWidth,
+      pageDisplay: getComputedStyle(document.querySelector('.page')).display,
     })""")
-    check(f'Print layout hides chrome and flows report ({pr})',
-          pr['main'] == 'none' and pr['back'] == 'none' and pr['chips'] == 'none' and pr['actions'] == 'none' and pr['sheet'] == 'static')
+    check(f'Print layout hides chrome, flows report, and unclips .page ({pr})',
+          pr['main'] == 'none' and pr['back'] == 'none' and pr['chips'] == 'none' and pr['actions'] == 'none'
+          and pr['sheet'] == 'static' and pr['pageOverflow'] == 'visible' and pr['pageMaxW'] == 'none' and pr['pageDisplay'] == 'block')
     p.emulate_media(media='screen')
     p.context.close()
 

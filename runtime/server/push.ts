@@ -43,12 +43,15 @@ export function validPushContact(value: unknown): string | null {
 
 export function validPushEndpoint(value: unknown): string | null {
   if (typeof value !== 'string') return null;
+  if (/[\x00-\x1f\x7f]/.test(value)) return null;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 2048) return null;
   let url: URL;
   try { url = new URL(trimmed); }
   catch { return null; }
-  if (url.protocol !== 'https:' || url.username || url.password || url.port !== '') return null;
+  if (trimmed.includes('#') || url.protocol !== 'https:' || url.username || url.password || url.port !== '' || url.hash !== '') return null;
+  const canonical = url.href;
+  if (canonical.length > 2048) return null;
   const host = url.hostname.toLowerCase();
   const allowed =
     host === 'web.push.apple.com' ||
@@ -56,7 +59,14 @@ export function validPushEndpoint(value: unknown): string | null {
     host === 'fcm.googleapis.com' ||
     host === 'updates.push.services.mozilla.com' ||
     (host.endsWith('.push.services.mozilla.com') && host.length > '.push.services.mozilla.com'.length);
-  return allowed ? trimmed : null;
+  return allowed ? canonical : null;
+}
+
+export function normalizeStoredPushEndpoint(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const stripped = trimmed.endsWith('#') && !trimmed.slice(0, -1).includes('#') ? trimmed.slice(0, -1) : trimmed;
+  return validPushEndpoint(stripped);
 }
 
 function decodeBase64Url(value: unknown, expectedBytes: number, label: string): Buffer {
@@ -173,7 +183,7 @@ export async function sendWebPush(input: {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }): Promise<{ outcome: PushOutcome; status: number }> {
-  const endpoint = validPushEndpoint(input.endpoint);
+  const endpoint = normalizeStoredPushEndpoint(input.endpoint);
   if (!endpoint) return { outcome: 'bad_request', status: 400 };
   const audience = new URL(endpoint).origin;
   const ttl = Math.max(1, Math.min(3600, Math.floor(input.ttlSeconds)));

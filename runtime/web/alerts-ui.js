@@ -125,7 +125,18 @@ window.LittleDaysAlertsUI = (() => {
     error: '',
     permission: typeof Notification !== 'undefined' ? Notification.permission : 'default',
     lastIdentity: '',
+    resetSeq: 0,
   };
+
+  function reset() {
+    state.resetSeq++;
+    state.config = null;
+    state.browserSubscribed = false;
+    state.endpoint = null;
+    state.busy = false;
+    state.error = '';
+    state.lastIdentity = '';
+  }
 
   function isIosNonStandalone() {
     const ua = navigator.userAgent || '';
@@ -161,11 +172,13 @@ window.LittleDaysAlertsUI = (() => {
   }
 
   async function refresh(render) {
+    const seq = state.resetSeq;
     const prevPerm = state.permission;
     const prevSig = JSON.stringify({ c: state.config, b: state.browserSubscribed, e: state.endpoint, p: prevPerm, err: state.error });
     const nextPerm = typeof Notification !== 'undefined' ? Notification.permission : 'default';
     try {
       const [cfg, sub] = await Promise.all([LittleDaysAPI.pushConfig(), currentBrowserSubscription()]);
+      if (seq !== state.resetSeq) return;
       state.permission = nextPerm;
       state.config = cfg;
       state.browserSubscribed = Boolean(sub);
@@ -174,6 +187,7 @@ window.LittleDaysAlertsUI = (() => {
       const nextSig = JSON.stringify({ c: state.config, b: state.browserSubscribed, e: state.endpoint, p: state.permission, err: state.error });
       if (nextSig !== prevSig && typeof render === 'function') render();
     } catch {
+      if (seq !== state.resetSeq) return;
       if (nextPerm !== prevPerm) {
         state.permission = nextPerm;
         if (typeof render === 'function') render();
@@ -181,79 +195,134 @@ window.LittleDaysAlertsUI = (() => {
     }
   }
 
+  function sameServerKey(sub, expected) {
+    const raw = sub?.options?.applicationServerKey;
+    if (!raw) return true;
+    const actual = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw) : ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : null;
+    if (!actual) return true;
+    if (actual.length !== expected.length) return false;
+    for (let i = 0; i < actual.length; i++) if (actual[i] !== expected[i]) return false;
+    return true;
+  }
+
   async function turnOn(lang, render, reloadState) {
     if (state.busy) return;
+    const seq = state.resetSeq;
     state.error = '';
     if (!pushSupported()) { state.error = L(lang, 'unsupported'); render(); return; }
     state.busy = true;
     render();
     try {
       const perm = await Notification.requestPermission();
+      if (seq !== state.resetSeq) return;
       state.permission = perm;
       if (perm !== 'granted') { state.busy = false; render(); return; }
       const cfg = state.config?.vapidPublicKey ? state.config : await LittleDaysAPI.pushConfig();
+      if (seq !== state.resetSeq) return;
       state.config = cfg;
       if (!cfg?.available || !cfg.vapidPublicKey) throw new Error(L(lang, 'unavailable'));
       const reg = (await navigator.serviceWorker.register('/sw.js', { scope: '/' })) || (await navigator.serviceWorker.ready);
       await navigator.serviceWorker.ready;
+      if (seq !== state.resetSeq) return;
+      const expectedKey = base64urlToUint8Array(cfg.vapidPublicKey);
       let sub = await reg.pushManager.getSubscription();
+      if (sub && !sameServerKey(sub, expectedKey)) {
+        await sub.unsubscribe().catch(() => {});
+        sub = null;
+      }
       if (!sub) {
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: base64urlToUint8Array(cfg.vapidPublicKey),
+          applicationServerKey: expectedKey,
         });
       }
-      const json = sub.toJSON();
-      const updated = await LittleDaysAPI.pushSubscribe({ endpoint: json.endpoint, keys: json.keys });
+      if (seq !== state.resetSeq) return;
+      let json = sub.toJSON();
+      let updated;
+      try {
+        updated = await LittleDaysAPI.pushSubscribe({ endpoint: json.endpoint, keys: json.keys });
+      } catch (error) {
+        if (seq !== state.resetSeq) return;
+        if (error?.status === 409) {
+          await sub.unsubscribe().catch(() => {});
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: expectedKey,
+          });
+          if (seq !== state.resetSeq) return;
+          json = sub.toJSON();
+          updated = await LittleDaysAPI.pushSubscribe({ endpoint: json.endpoint, keys: json.keys });
+        } else {
+          throw error;
+        }
+      }
+      if (seq !== state.resetSeq) return;
       state.config = updated;
       state.browserSubscribed = true;
       state.endpoint = json.endpoint;
       state.error = '';
       if (typeof reloadState === 'function') await reloadState().catch(() => {});
     } catch (error) {
+      if (seq !== state.resetSeq) return;
       state.error = error?.message || L(lang, 'subscribeFailed');
     } finally {
-      state.busy = false;
-      render();
+      if (seq === state.resetSeq) {
+        state.busy = false;
+        render();
+      }
     }
   }
 
   async function turnOff(lang, render, reloadState) {
     if (state.busy) return;
+    const seq = state.resetSeq;
     state.error = '';
     state.busy = true;
     render();
     try {
       const sub = await currentBrowserSubscription();
+      if (seq !== state.resetSeq) return;
       const endpoint = sub?.endpoint || state.endpoint;
       if (endpoint) {
-        state.config = await LittleDaysAPI.pushUnsubscribe(endpoint);
+        const nextCfg = await LittleDaysAPI.pushUnsubscribe(endpoint);
+        if (seq !== state.resetSeq) return;
+        state.config = nextCfg;
       }
       if (sub) await sub.unsubscribe().catch(() => {});
+      if (seq !== state.resetSeq) return;
       state.browserSubscribed = false;
       state.endpoint = null;
       if (typeof reloadState === 'function') await reloadState().catch(() => {});
     } catch (error) {
+      if (seq !== state.resetSeq) return;
       state.error = error?.message || L(lang, 'unsubscribeFailed');
     } finally {
-      state.busy = false;
-      render();
+      if (seq === state.resetSeq) {
+        state.busy = false;
+        render();
+      }
     }
   }
 
   async function setSwitch(key, val, lang, render) {
     if (state.busy) return;
+    const seq = state.resetSeq;
     state.error = '';
     state.busy = true;
     render();
     try {
-      state.config = await LittleDaysAPI.pushPreferences({ [key]: val });
+      const nextCfg = await LittleDaysAPI.pushPreferences({ [key]: val });
+      if (seq !== state.resetSeq) return;
+      state.config = nextCfg;
       state.error = '';
     } catch (error) {
+      if (seq !== state.resetSeq) return;
       state.error = error?.message || L(lang, 'prefsFailed');
     } finally {
-      state.busy = false;
-      render();
+      if (seq === state.resetSeq) {
+        state.busy = false;
+        render();
+      }
     }
   }
 
@@ -433,6 +502,7 @@ window.LittleDaysAlertsUI = (() => {
   return {
     state,
     L,
+    reset,
     refresh,
     thisPhoneOn,
     unsubscribeOnLogout,

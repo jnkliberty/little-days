@@ -41,6 +41,9 @@ globalThis.LittleDaysReportsUI = (() => {
     napsADay: [n => `${n} naps a day`, n => `${n} siestas al día`],
     longestLabel: [d => `Longest sleep ${d}`, d => `Más largo: ${d}`],
     bottleADay: [v => `${v} bottle a day`, v => `${v} de biberón al día`],
+    bottleBreastADay: [v => `${v} breast milk (bottle) a day`, v => `${v} de leche materna (biberón) al día`],
+    bottleFormulaADay: [v => `${v} formula (bottle) a day`, v => `${v} de fórmula (biberón) al día`],
+    bottleMixedADay: [(b, f) => `${b} breast milk · ${f} formula a day`, (b, f) => `${b} leche materna · ${f} fórmula al día`],
     wetDirtyADay: [(w, d) => `${w} wet · ${d} dirty a day`, (w, d) => `Pipí ${w} · Popó ${d} al día`],
     diapersADay: [n => `${n} diaper changes a day`, n => `${n} cambios de pañal al día`],
     moreSleep: [d => `${d} more sleep than last week.`, d => `${d} más de sueño que la semana pasada.`],
@@ -91,11 +94,15 @@ globalThis.LittleDaysReportsUI = (() => {
     leftSide: ['Left', 'Izquierdo'],
     rightSide: ['Right', 'Derecho'],
     feedsPerDay: ['Feeds per day', 'Tomas por día'],
-    feedsLoggedNote: [(total, days, b, bot) => `${total} feeds across ${days} days (${b} breast, ${bot} bottle).`, (total, days, b, bot) => `${total} tomas en ${days} días (${b} pecho, ${bot} biberón).`],
+    feedsLoggedNote: [(total, days, parts) => `${total} feeds across ${days} days (${parts}).`, (total, days, parts) => `${total} tomas en ${days} días (${parts}).`],
     feedGaps: ['Feed gaps', 'Intervalos entre tomas'],
     gapNeeds2: ['Usual gap shows once 2 or more feeds are logged.', 'El intervalo usual aparece con 2 o más tomas registradas.'],
     oneFeedNote: [d => `1 feed logged in this period (${d}).`, d => `1 toma registrada en este periodo (${d}).`],
-    breast: ['Breast', 'Pecho'],
+    nursing: ['Nursing', 'Pecho'],
+    breastMilkBottle: ['Breast milk (bottle)', 'Biberón (leche materna)'],
+    breastMilkBottleInline: ['breast milk bottle', 'biberón de leche materna'],
+    milkBreastShort: ['breast milk', 'leche materna'],
+    formula: ['Formula', 'Fórmula'],
     bottle: ['Bottle', 'Biberón'],
     toWord: ['to', 'a'],
     ageDays: [n => `${n} ${n === 1 ? 'day' : 'days'} old`, n => `${n} ${n === 1 ? 'día' : 'días'} de edad`],
@@ -399,7 +406,13 @@ globalThis.LittleDaysReportsUI = (() => {
       rows.push(row('t-sleep', 'moon', `${fmtDur(a.sleepMin)} ${tr('aDay')}`, sub, deltaLine(rep.deltas.sleepMin, 'moreSleep', 'lessSleep', 'sameSleep', fmtDur)));
     }
     if (a.feeds != null) {
-      const sub = a.bottleMl != null && a.bottleMl > 0 ? tr('bottleADay', fmtVolume(a.bottleMl)) : '';
+      let sub = '';
+      const other = (a.bottleMl || 0) - (a.breastBottleMl || 0) - (a.formulaMl || 0);
+      if (a.breastBottleMl > 0 && a.formulaMl > 0 && !(other > 0.5)) sub = tr('bottleMixedADay', fmtVolume(a.breastBottleMl), fmtVolume(a.formulaMl));
+      else if (a.breastBottleMl > 0 && !(a.formulaMl > 0) && !(other > 0.5)) sub = tr('bottleBreastADay', fmtVolume(a.breastBottleMl));
+      else if (a.formulaMl > 0 && !(a.breastBottleMl > 0) && !(other > 0.5)) sub = tr('bottleFormulaADay', fmtVolume(a.formulaMl));
+      else if (a.breastBottleMl > 0 || a.formulaMl > 0) sub = bottleVolNote(a.bottleMl, a.breastBottleMl, a.formulaMl);
+      else if (a.bottleMl != null && a.bottleMl > 0) sub = tr('bottleADay', fmtVolume(a.bottleMl));
       rows.push(row('t-feed', 'bottle', tr('feedsADay', fmt1(a.feeds)), sub, deltaLine(rep.deltas.feeds, 'moreFeeds', 'lessFeeds', 'sameFeeds', fmt1)));
     }
     if (a.wet != null || a.dirty != null) {
@@ -493,18 +506,56 @@ globalThis.LittleDaysReportsUI = (() => {
   }
 
   /* ---------- Report 3: Eating ---------- */
-  function feedPlot(rep) {
+  function feedBreakdownParts(counts) {
+    const parts = [];
+    if (counts.breastCount > 0) parts.push(`${counts.breastCount} ${tr('nursing').toLowerCase()}`);
+    if (counts.breastBottleCount > 0) parts.push(`${counts.breastBottleCount} ${tr('breastMilkBottleInline')}`);
+    if (counts.formulaCount > 0) parts.push(`${counts.formulaCount} ${tr('formula').toLowerCase()}`);
+    if (counts.otherBottleCount > 0) parts.push(`${counts.otherBottleCount} ${tr('bottle').toLowerCase()}`);
+    if (!parts.length && counts.bottleCount > 0) parts.push(`${counts.bottleCount} ${tr('bottle').toLowerCase()}`);
+    return parts.join(', ');
+  }
+
+  function bottleVolNote(bottleMl, breastBottleMl, formulaMl) {
+    const other = (bottleMl || 0) - (breastBottleMl || 0) - (formulaMl || 0);
+    const parts = [];
+    if (breastBottleMl > 0) parts.push(`${fmtVolume(breastBottleMl)} ${tr('milkBreastShort')}`);
+    if (formulaMl > 0) parts.push(`${fmtVolume(formulaMl)} ${tr('formula').toLowerCase()}`);
+    if (other > 0.5) parts.push(parts.length ? `${fmtVolume(other)} ${tr('bottle').toLowerCase()}` : fmtVolume(other));
+    return parts.join(', ');
+  }
+
+  function feedSeries(rep) {
+    const out = [{key: 'breastCount', color: 'var(--chart-breast)', pattern: null, label: tr('nursing')}];
+    if (rep.totalBreastBottle > 0 || (!rep.totalFormula && !rep.totalOtherBottle)) {
+      out.push({key: 'breastBottleCount', color: 'var(--chart-breast)', pattern: 'stripe', label: tr('breastMilkBottle')});
+    }
+    if (rep.totalFormula > 0) out.push({key: 'formulaCount', color: 'var(--chart-bottle)', pattern: null, label: tr('formula')});
+    if (rep.totalOtherBottle > 0) out.push({key: 'otherBottleCount', color: 'var(--chart-bottle)', pattern: null, label: tr('bottle')});
+    return out;
+  }
+
+  function feedLegendHTML(series) {
+    const sw = s => s.pattern === 'stripe'
+      ? `<svg width="12" height="12" aria-hidden="true"><rect x="0.75" y="0.75" width="10.5" height="10.5" rx="2.5" fill="var(--c-tint)" stroke="${s.color}" stroke-width="1.5"/><path d="M2 10L10 2M2 5L5 2M7 10L10 7" stroke="${s.color}" stroke-width="1.8" stroke-linecap="round"/></svg>`
+      : `<svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${s.color}"/></svg>`;
+    return `<ul class="legend">${series.map(s => `<li>${sw(s)}${esc(s.label)}</li>`).join('')}</ul>`;
+  }
+
+  function feedPlot(rep, series) {
     const band = rep.band?.kind === 'range' ? {low: rep.band.low, high: rep.band.high, open: false} : null;
     const maxVal = Math.max(band ? band.high : 0, ...rep.days.map(d => d.feedCount || 0));
     const panel = {
       ...CH().scale(10, 5, maxVal),
       tick: String,
-      colors: ['var(--chart-breast)', 'var(--chart-bottle)'],
-      names: [tr('breast'), tr('bottle')],
+      colors: series.map(s => s.color),
+      patterns: series.map(s => s.pattern),
+      names: series.map(() => ''),
+      right: 16,
       band,
     };
     const labels = xLabels(rep.days);
-    const rows = rep.days.map((d, i) => ({x: labels[i].x, anchor: labels[i].anchor, v: [d.breastCount || 0, d.bottleCount || 0]}));
+    const rows = rep.days.map((d, i) => ({x: labels[i].x, anchor: labels[i].anchor, v: series.map(s => d[s.key] || 0)}));
     return CH().reportColumns(reportPlotWidth(), tr('feedsPerDay'), rows, panel);
   }
 
@@ -524,6 +575,15 @@ globalThis.LittleDaysReportsUI = (() => {
     return `<section class="card"><h2>${esc(tr('feedGaps'))}</h2><div class="rp-stats">${cell(tr('dayWord'), tr('dayHours'), rep.gaps.day)}${cell(tr('nightWord'), tr('nightHours'), rep.gaps.night)}</div></section>`;
   }
 
+  function bottleStatSubHTML(rep, isOne) {
+    const base = isOne ? tr('bottlesSingle') : tr('bottlesDay', fmt1(rep.avgBottlesPerDay || 0));
+    const bm = rep.avgBreastBottleMl > 0, fm = rep.avgFormulaMl > 0;
+    if (bm && fm) return `<span class="rp-stat-sub"><span>${esc(base)}</span><span>${esc(`${fmtVolume(rep.avgBreastBottleMl)} ${tr('milkBreastShort')}`)}</span><span>${esc(`${fmtVolume(rep.avgFormulaMl)} ${tr('formula').toLowerCase()}`)}</span></span>`;
+    if (bm) return `<span class="rp-stat-sub"><span>${esc(base)}</span><span>${esc(tr('milkBreastShort'))}</span></span>`;
+    if (fm) return `<span class="rp-stat-sub"><span>${esc(base)}</span><span>${esc(tr('formula').toLowerCase())}</span></span>`;
+    return `<span class="rp-stat-sub">${esc(base)}</span>`;
+  }
+
   function eatingHTML() {
     const today = todayISO(), nowMin = nowM(), endOffset = RP().reportEndOffset(nowMin);
     const meta = `${rangeLabel(shiftISO(today, endOffset - R.period), shiftISO(today, endOffset - 1))} · ${tr('fullDays', R.period)}`;
@@ -537,16 +597,19 @@ globalThis.LittleDaysReportsUI = (() => {
     const hero = isOne ? `${esc(tr('oneFeedWord'))}<span class="rp-hero-unit">${esc(tr('feedInDays', R.period))}</span>`
       : `${esc(fmt1(rep.avgFeeds))}<span class="rp-hero-unit">${esc(tr('feedsUnit'))}</span>`;
     const stats = isOne
-      ? (rep.avgBottleMl > 0 ? `<div class="rp-stats"><div class="rp-stat tinted rp-stat-wide"><span class="rp-stat-label">${esc(tr('bottleAvg'))}</span><span class="rp-stat-val">${esc(fmtVolume(rep.avgBottleMl))}</span><span class="rp-stat-sub">${esc(tr('bottlesSingle'))}</span></div></div>` : '')
+      ? (rep.avgBottleMl > 0 ? `<div class="rp-stats"><div class="rp-stat tinted rp-stat-wide"><span class="rp-stat-label">${esc(tr('bottleAvg'))}</span><span class="rp-stat-val">${esc(fmtVolume(rep.avgBottleMl))}</span>${bottleStatSubHTML(rep, true)}</div></div>` : '')
       : `<div class="rp-stats"><div class="rp-stat tinted"><span class="rp-stat-label">${esc(tr('usualGap'))}</span><span class="rp-stat-val">${esc(fmtDur(rep.gaps.all.median))}</span><span class="rp-stat-sub">${esc(tr('betweenStarts'))}</span></div>`
-        + `<div class="rp-stat tinted"><span class="rp-stat-label">${esc(tr('bottleAvg'))}</span><span class="rp-stat-val">${esc(fmtVolume(rep.avgBottleMl))}</span><span class="rp-stat-sub">${esc(tr('bottlesDay', fmt1(rep.avgBottlesPerDay || 0)))}</span></div></div>`;
+        + `<div class="rp-stat tinted"><span class="rp-stat-label">${esc(tr('bottleAvg'))}</span><span class="rp-stat-val">${esc(fmtVolume(rep.avgBottleMl))}</span>${bottleStatSubHTML(rep, false)}</div></div>`;
+    const parts = feedBreakdownParts({breastCount: rep.totalBreast, breastBottleCount: rep.totalBreastBottle, formulaCount: rep.totalFormula, otherBottleCount: rep.totalOtherBottle, bottleCount: rep.totalBottle});
     const note = isOne && onlyDay ? tr('oneFeedNote', `${WDS[S.lang === 'es' ? 'es' : 'en'][partsOf(onlyDay.date).wd]}, ${shortDate(onlyDay.date)}`)
-      : tr('feedsLoggedNote', rep.totalFeeds, rep.loggedDays, rep.totalBreast, rep.totalBottle);
+      : tr('feedsLoggedNote', rep.totalFeeds, rep.loggedDays, parts);
     const summary = `<section class="card t-feed"><div class="rp-hero"><p class="rp-hero-val">${hero}</p></div>${stats}${isOne ? '' : sideBalanceHTML(rep.sideBalance)}<p class="rp-delta">${esc(note)}</p></section>`;
     const last = rep.days.at(-1), lp = last ? partsOf(last.date) : null;
-    const readout = last ? `<p class="readout"><b>${esc(`${WDS[S.lang === 'es' ? 'es' : 'en'][lp.wd]}, ${shortDate(last.date)}`)}</b> · ${esc(`${last.feedCount || 0} (${last.breastCount || 0} ${tr('breast').toLowerCase()}, ${last.bottleCount || 0} ${tr('bottle').toLowerCase()})`)}</p>` : '';
+    const lastParts = last ? feedBreakdownParts(last) : '';
+    const readout = last ? `<p class="readout"><b>${esc(`${WDS[S.lang === 'es' ? 'es' : 'en'][lp.wd]}, ${shortDate(last.date)}`)}</b> · ${esc(`${last.feedCount || 0}${lastParts ? ` (${lastParts})` : ''}`)}</p>` : '';
+    const series = feedSeries(rep);
     const bandNote = rep.band?.kind === 'range' ? `<p class="nr-key"><svg width="16" height="12" aria-hidden="true"><rect x="1" y="1" width="14" height="10" rx="2" class="nr-band"/></svg>${esc(tr('bandFeedKey', rep.band.low, rep.band.high))}</p>` : '';
-    const chart = `<section class="card t-feed"><div class="chart-head">${iconBlock('bottle')}<h2>${esc(tr('feedsPerDay'))}</h2></div>${readout}<div class="plot">${feedPlot(rep)}</div>${bandNote}<p class="rp-vary">${esc(tr('vary'))}</p></section>`;
+    const chart = `<section class="card t-feed"><div class="chart-head">${iconBlock('bottle')}<h2>${esc(tr('feedsPerDay'))}</h2></div>${readout}${feedLegendHTML(series)}<div class="plot">${feedPlot(rep, series)}</div>${bandNote}<p class="rp-vary">${esc(tr('vary'))}</p></section>`;
     return sheetWrap(tr('eatingTitle'), head + summary + chart + feedGapsCard(rep, isOne) + guideCard(rep.guide));
   }
 
@@ -554,8 +617,10 @@ globalThis.LittleDaysReportsUI = (() => {
   function doctorDayLines(d) {
     const lines = [];
     if (d.feedCount != null) {
-      const vol = d.bottleMl ? ` · ${fmtVolume(d.bottleMl)}` : '';
-      lines.push(`<div><b>${esc(tr('feedsLabel'))}:</b> ${esc(`${d.feedCount} (${d.breastCount || 0} ${tr('breast').toLowerCase()}, ${d.bottleCount || 0} ${tr('bottle').toLowerCase()}${vol})`)}</div>`);
+      const parts = feedBreakdownParts(d);
+      const vol = bottleVolNote(d.bottleMl, d.breastBottleMl, d.formulaMl);
+      const detail = [parts, vol].filter(Boolean).join(' · ');
+      lines.push(`<div><b>${esc(tr('feedsLabel'))}:</b> ${esc(`${d.feedCount}${detail ? ` (${detail})` : ''}`)}</div>`);
     }
     if (d.wet != null || d.dirty != null) {
       lines.push(`<div><b>${esc(tr('diapersLabel'))}:</b> ${esc(`${d.wet || 0} ${tr('wetWord')}, ${d.dirty || 0} ${tr('dirtyWord')}`)}</div>`);

@@ -99,8 +99,8 @@ def install_push_mock(page, permission="default", existing_endpoint=None):
     }})();""")
 
 
-def open_app(browser, base, state_data=None, push_cfg=None, permission="default", existing_endpoint=None, subscribe_status=200, logout_status=200):
-    context = browser.new_context(viewport={"width": 390, "height": 844}, timezone_id="America/Mexico_City")
+def open_app(browser, base, state_data=None, push_cfg=None, permission="default", existing_endpoint=None, subscribe_status=200, logout_status=200, tz="America/Mexico_City", viewport=None):
+    context = browser.new_context(viewport=viewport or {"width": 390, "height": 844}, timezone_id=tz)
     page = context.new_page()
     page.set_default_timeout(5000)
     page.clock.set_fixed_time(AT)
@@ -118,7 +118,7 @@ def open_app(browser, base, state_data=None, push_cfg=None, permission="default"
     page.route("**/api/session", lambda route: route.fulfill(
         status=logout_status if route.request.method == "DELETE" else 200,
         json={"error": "Offline"} if (route.request.method == "DELETE" and logout_status != 200)
-        else {"authenticated": True, "me": page.st["me"], "people": ["Sam", "Alex"], "csrf": "tok", "tz": "America/Mexico_City", "labels": {}, "careLink": False, "ai": False},
+        else {"authenticated": True, "me": page.st["me"], "people": ["Sam", "Alex"], "csrf": "tok", "tz": tz, "labels": {}, "careLink": False, "ai": False},
     ))
     page.route("**/api/push/config", lambda route: route.fulfill(json=page.push_cfg))
 
@@ -193,7 +193,7 @@ def open_app(browser, base, state_data=None, push_cfg=None, permission="default"
         page.route(pattern, handle_writes)
     page.goto(base)
     try:
-        page.locator("[data-act='open-settings']").wait_for()
+        page.locator(".tabbar [data-arg='more']").wait_for()
     except Exception:
         print("PAGE_ERRORS:", page.errors, "HTML:", page.locator("#stage").inner_html()[:400], flush=True)
         raise
@@ -201,11 +201,20 @@ def open_app(browser, base, state_data=None, push_cfg=None, permission="default"
     return page
 
 
+def open_more(page):
+    page.locator(".tabbar [data-arg='more']").click()
+
+
+def open_settings(page):
+    open_more(page)
+    page.locator("[data-act='open-settings']").click()
+
+
 def audit_push_enrollment_and_states(browser, base):
     """Failure case: Turn on alerts skips SW/VAPID/POST, hides authError, leaks switches without view perm, or breaks denied/failed states."""
     # 1. Full enrollment flow + per-type switch
     page = open_app(browser, base)
-    page.locator("[data-act='open-settings']").click()
+    open_settings(page)
     page.locator("[data-alerts-settings]").wait_for()
     page.locator("[data-act='alerts-on']").click()
     page.locator("[data-act='alerts-off']").wait_for()
@@ -229,7 +238,7 @@ def audit_push_enrollment_and_states(browser, base):
     st["preferences"]["night"] = True
     page = open_app(browser, base, state_data=st, permission="granted", existing_endpoint="https://web.push.apple.com/x",
                     push_cfg={"available": True, "vapidPublicKey": VAPID_PUB, "sessionSubscribed": True, "thisSessionSelected": True, "adultSubscribed": True, "authError": True})
-    page.locator("[data-act='open-settings']").click()
+    open_settings(page)
     page.locator("[data-alerts-settings] .al-warn").wait_for()
     txt = page.locator("[data-alerts-settings]").inner_text()
     check("authError warning banner shows in Spanish", "servicio push" in txt)
@@ -238,13 +247,13 @@ def audit_push_enrollment_and_states(browser, base):
 
     # 3. Permission denied and failed subscribe keep alerts off
     page = open_app(browser, base, permission="denied")
-    page.locator("[data-act='open-settings']").click()
+    open_settings(page)
     page.locator("[data-alerts-settings]").wait_for()
     check("denied permission shows phone Settings warning", "phone Settings" in page.locator("[data-alerts-settings]").inner_text())
     page.context.close()
 
     page = open_app(browser, base, subscribe_status=500)
-    page.locator("[data-act='open-settings']").click()
+    open_settings(page)
     page.locator("[data-act='alerts-on']").click()
     page.wait_for_timeout(200)
     check("failed subscribe keeps Turn on button and shows error", page.locator("[data-act='alerts-on']").count() == 1 and page.locator("[data-alerts-settings] .al-warn").count() == 1)
@@ -254,7 +263,7 @@ def audit_push_enrollment_and_states(browser, base):
 def audit_signout_offline(browser, base):
     """Failure case: offline sign-out unsubscribes browser or drops error/retry state."""
     page = open_app(browser, base, permission="granted", existing_endpoint="https://web.push.apple.com/s1", logout_status=503)
-    page.locator("[data-act='open-settings']").click()
+    open_settings(page)
     page.locator("[data-shell='logout']").click()
     page.locator("[data-shell='retry']").wait_for()
     log = page.evaluate("window.__pushLog")
@@ -268,11 +277,14 @@ def audit_medicine_next_dose_and_dst(browser, base):
     st = base_state(entries=[{
         "id": "medication:42", "type": "med", "name": "Vitamin D", "dose": 400, "unit": "drops",
         "t": 600, "timeISO": "2026-11-10T16:00:00.000Z", "next": 6, "by": "Sam", "note": "",
+    }, {
+        "id": "medication:43", "type": "med", "name": "Tylenol", "dose": 2, "unit": "ml",
+        "t": -9 * 1440 + 90, "timeISO": med_iso, "next": 4, "by": "Sam", "note": "",
     }])
     page = open_app(browser, base, state_data=st)
 
     # Timeline displays Next dose after 4:00 PM (10:00 AM + 6h)
-    page.locator("[data-act='tab'][data-arg='log']").click()
+    page.locator(".tabbar [data-act='tab'][data-arg='log']").click()
     page.locator("[data-row='medication:42']").wait_for()
     check("Timeline shows 'Next dose after 4:00 PM'", "Next dose after 4:00 PM" in page.locator("[data-row='medication:42']").inner_text())
 
@@ -292,9 +304,24 @@ def audit_medicine_next_dose_and_dst(browser, base):
     check("Note-only medicine edit preserves exact timeISO verbatim", patch["body"]["event"]["time"] == "2026-11-10T16:00:00.000Z")
     check("Clearing next hours sends next: null", patch["body"]["event"]["next"] is None)
 
+    # DST fallback medicine note-only edit in America/Chicago (second 1:30 AM CST = 07:30Z, while first 1:30 AM CDT = 06:30Z)
+    dst_page = open_app(browser, base, state_data=base_state(entries=[{
+        "id": "medication:43", "type": "med", "name": "Tylenol", "dose": "2", "unit": "ml", "next": 6,
+        "timeISO": "2026-11-01T07:30:00.000Z", "t": -9 * 1440 + 90, "by": "Sam", "note": "",
+    }]), tz="America/Chicago")
+    dst_page.evaluate("editAction('medication:43'); render();")
+    dst_page.locator("[data-fid='valueNext']").wait_for()
+    dst_page.locator("summary").click()
+    dst_page.locator("[data-fid='editNote']").fill("after fever")
+    dst_page.locator("[data-sheet] [data-act='save']").click()
+    dst_page.wait_for_timeout(150)
+    patch_dst = [w for w in dst_page.writes if w["method"] == "PATCH" and "medication:43" in w["path"]][-1]
+    check("DST fallback note-only medicine edit in America/Chicago preserves second 1:30 AM verbatim",
+          patch_dst["body"]["event"]["time"] == "2026-11-01T07:30:00.000Z")
+    dst_page.context.close()
+
     # New medicine with untouched clock preserves openedAtISO verbatim
-    page.locator("[data-act='tab'][data-arg='home']").click()
-    page.locator("[data-act='open-more']").click()
+    open_more(page)
     page.locator("[data-act='open-med']").click()
     opened_iso = page.evaluate("S.sheet.openedAtISO")
     page.locator("[data-fid='name']").fill("Iron")
@@ -326,7 +353,7 @@ def audit_reminders_two_phones_and_swipe(browser, base):
     # Phone 1 (newest selected phone)
     page = open_app(browser, base, state_data=st, permission="granted", existing_endpoint="https://web.push.apple.com/new",
                     push_cfg={"available": True, "vapidPublicKey": VAPID_PUB, "sessionSubscribed": True, "thisSessionSelected": True, "adultSubscribed": True, "authError": False})
-    page.locator("[data-act='open-more']").click()
+    open_more(page)
     page.locator("[data-act='open-reminder']").click()
     page.locator("[data-rem-id='reminder:00000000-0000-4000-8000-000000000001']").wait_for()
     page.locator("[data-rem-note='this-phone']").wait_for()
@@ -352,7 +379,7 @@ def audit_reminders_two_phones_and_swipe(browser, base):
     check("Saving disabled reminder sends enabled: false", patch["body"]["enabled"] is False)
 
     # Timeline renders today's reminder without 'undefined NaN' and swipe-delete calls DELETE /api/reminders/:id
-    page.locator("[data-act='tab'][data-arg='log']").click()
+    page.locator(".tabbar [data-act='tab'][data-arg='log']").click()
     row = page.locator("[data-row='reminder:00000000-0000-4000-8000-000000000002']")
     row.wait_for()
     check("Timeline reminder row has no 'undefined' or 'NaN'", "undefined" not in row.inner_text() and "NaN" not in row.inner_text())
@@ -365,7 +392,7 @@ def audit_reminders_two_phones_and_swipe(browser, base):
     # Phone 2 (older phone of same adult) sees newest-phone note
     page = open_app(browser, base, state_data=base_state(reminders=[rem_tomorrow]), permission="granted", existing_endpoint="https://web.push.apple.com/old",
                     push_cfg={"available": True, "vapidPublicKey": VAPID_PUB, "sessionSubscribed": True, "thisSessionSelected": False, "adultSubscribed": True, "authError": False})
-    page.locator("[data-act='open-more']").click()
+    open_more(page)
     page.locator("[data-act='open-reminder']").click()
     page.locator("[data-rem-note='other-phone']").wait_for()
     check("Older phone shows newest-phone note", "newest signed-in phone" in page.locator("[data-rem-note]").inner_text())
@@ -414,6 +441,63 @@ def audit_sw_wait_until(browser, base):
     context.close()
 
 
+def audit_409_recovery_and_adult_switch(browser, base):
+    """Failure case: 409 on stale push subscription locks user out, adult switch leaks swipe-delete/portrait/alerts state, or scrolling Settings carries over into another sheet."""
+    # 1. H3: 409 on stale browser endpoint unsubscribes and creates a fresh subscription
+    page = open_app(browser, base, permission="granted", existing_endpoint="https://web.push.apple.com/stale-1",
+                    push_cfg={"available": True, "vapidPublicKey": VAPID_PUB, "sessionSubscribed": False, "thisSessionSelected": False, "adultSubscribed": False, "authError": False, "preferences": {"reminder": "on", "medicine": "on", "nap": "off", "feed": "off"}})
+    attempts = []
+    def handle_sub(route):
+        body = route.request.post_data_json or {}
+        attempts.append(body.get("endpoint"))
+        if len(attempts) == 1:
+            route.fulfill(status=409, json={"error": "This phone is already subscribed under another sign-in."})
+            return
+        route.fulfill(json={"available": True, "vapidPublicKey": VAPID_PUB, "sessionSubscribed": True, "thisSessionSelected": True, "adultSubscribed": True, "authError": False, "preferences": {"reminder": "on", "medicine": "on", "nap": "off", "feed": "off"}})
+    page.route("**/api/push/subscribe", handle_sub)
+    open_settings(page)
+    page.locator("[data-act='alerts-on']").click()
+    page.locator("[data-act='alerts-off']").wait_for()
+    log = page.evaluate("window.__pushLog")
+    check("409 on stale subscription unsubscribes old endpoint and retries with fresh subscription",
+          len(attempts) == 2 and log["unsubscribed"] >= 1 and len(log["subscribed"]) >= 1)
+    page.context.close()
+
+    # 2. H16: adult switch clears swipeDel, portraitDraft, S.stopping, and alerts state; birthDate correction preserves open edit + entry; sheet scroll does not copy across scrollable sheets
+    page = open_app(browser, base, state_data=base_state(entries=[{
+        "id": "notes:99", "type": "note", "title": "Old note", "text": "Keep me", "t": -5 * 1440 + 600, "by": "Sam",
+    }]), viewport={"width": 390, "height": 360})
+    page.evaluate("""() => {
+      editAction('notes:99');
+      render();
+      applyIdentity({ ...S, child: { ...S.child, birthDate: '2026-07-02' } });
+      render();
+    }""")
+    check("correcting child birthDate preserves open edit form and Save button for older record",
+          page.evaluate("S.sheet?.id === 'notes:99' && !!findEntry('notes:99')") and page.locator("[data-sheet] [data-act='save']").is_visible())
+    page.evaluate("""() => {
+      (S.stopping ||= new Set()).add('timer:1');
+      S.portraitDraft = { file: new Blob(['x']), url: 'blob:fake-old', name: 'old.jpg' };
+      S.swipeDel = { id: 'e1', entry: S.entries[0], target: { id: 'e1' }, k: 1, sent: false, timer: setTimeout(() => { window.__leakedSwipe = true; }, 50) };
+      LittleDaysAlertsUI.state.config = { available: true, sessionSubscribed: true };
+      applyIdentity({ ...S, me: { id: 'adult:2', name: 'Alex' } });
+      render();
+    }""")
+    page.wait_for_timeout(120)
+    cleaned = page.evaluate("({ portrait: S.portraitDraft, swipe: S.swipeDel, alertsCfg: LittleDaysAlertsUI.state.config, leaked: !!window.__leakedSwipe, stopping: S.stopping.size })")
+    check("switching adults clears portraitDraft, stopping, cancels swipeDel timer, and resets alerts state",
+          cleaned["portrait"] is None and cleaned["swipe"] is None and cleaned["alertsCfg"] is None and not cleaned["leaked"] and cleaned["stopping"] == 0)
+
+    open_settings(page)
+    page.locator(".formscreen").wait_for()
+    scrolled_from = page.evaluate("(() => { const s = document.querySelector('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'); if (!s) return 0; s.scrollTop = 180; return s.scrollTop; })()")
+    page.evaluate("act('open-more');")
+    scroll_info = page.evaluate("(() => { const s = document.querySelector('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'); return s ? { top: s.scrollTop, scrollable: s.scrollHeight > s.clientHeight } : { top: -1, scrollable: false }; })()")
+    check(f"switching between two scrollable sheets resets scroll offset (from={scrolled_from}, after={scroll_info})",
+          scrolled_from > 0 and scroll_info["scrollable"] and scroll_info["top"] == 0)
+    page.context.close()
+
+
 def main():
     server, base = start_static_server()
     try:
@@ -425,6 +509,7 @@ def main():
                 audit_medicine_next_dose_and_dst,
                 audit_reminders_two_phones_and_swipe,
                 audit_sw_wait_until,
+                audit_409_recovery_and_adult_switch,
             ):
                 guarded(fn, browser, base)
             browser.close()

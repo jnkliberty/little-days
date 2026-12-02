@@ -99,7 +99,7 @@ def audit_left_right_colours(browser, base, at):
         page = open_app(browser, base, 390, 844, at, theme="off")
         page.st["preferences"]["palette"] = palette
         page.reload()
-        page.locator("nav.nav").wait_for()
+        page.locator(".tabbar").wait_for()
         writes = []
         def preferences(route):
             body = route.request.post_data_json
@@ -144,8 +144,8 @@ def audit_default_language(browser, base, at):
 
 def audit_order_and_headings(browser, base, at):
     page = open_app(browser, base, 390, 844, at, theme="off")
-    order = page.evaluate("""() => { const q=s=>document.querySelector(s).getBoundingClientRect().top; return {tiles:q('.tile'), status:q('.status'), nav:q('nav.nav'), dev:document.querySelector('.development')?q('.development'):null}}""")
-    check("log cards, the insight card and navigation come before development cards (duty tools and the portrait moved into Settings, R3)", order["tiles"] < order["status"] < order["nav"] and (order["dev"] is None or order["nav"] < order["dev"]))
+    order = page.evaluate("""() => { const q=s=>document.querySelector(s).getBoundingClientRect().top; return {tiles:q('.tile'), status:q('.status'), nav:q('.tabbar'), dev:document.querySelector('.development')?q('.development'):null}}""")
+    check("log cards, the insight card and bottom navigation stay in order (duty tools and portrait live in Settings inside More)", order["tiles"] < order["status"] < order["nav"] and (order["dev"] is None or order["nav"] > order["dev"]))
 
     def levels():
         return page.evaluate("[...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(h=>!h.closest('[inert]')||true).map(h=>+h.tagName[1])")
@@ -163,7 +163,7 @@ def audit_order_and_headings(browser, base, at):
     charts = levels()
     check("Home headings go h1, h2, h3 without skipping a level", ordered(home) and 2 in home)
     check("Charts headings go h1, h2, h3 without skipping a level", ordered(charts) and 2 in charts)
-    check("Daily rhythm keeps its legend once, and a day with no record says so inside its row (the gap sentences are gone)", page.locator(".charts-page .legend").count() == 1 and page.get_by_text("Gaps mean", exact=False).count() == 0)
+    check("Daily rhythm and Feeds per day show swatch legends, and a day with no record says so inside its row (the gap sentences are gone)", page.locator(".charts-page .legend").count() >= 1 and page.get_by_text("Gaps mean", exact=False).count() == 0)
     page.context.close()
     desktop = open_app(browser, base, 1440, 900, at, theme="off")
     ada = desktop.evaluate("[...document.querySelectorAll('h1,h2,h3')].filter(h=>h.textContent.trim()==='Ada'&&h.getBoundingClientRect().width>2&&h.getBoundingClientRect().height>2&&getComputedStyle(h).clip!=='rect(0px, 0px, 0px, 0px)').length")
@@ -435,7 +435,7 @@ def audit_storage_and_focus(browser, base, noon):
     check("with browser storage blocked, On and Off still switch the theme for the page", on == "dim" and off == "light" and page.locator('[data-act="theme"][data-arg="off"]').get_attribute("aria-pressed") == "true")
     page.context.close()
     page = open_app(browser, base, 390, 844, noon, theme="off")
-    page.locator('[data-act="open-more"]').click()
+    navigate(page, "more")
     page.get_by_role("button", name="Medicine").click()
     page.get_by_role("button", name="Add note").click()
     page.wait_for_function("document.activeElement && document.activeElement.id === 'f-medNote'")
@@ -459,9 +459,11 @@ def audit_dock_and_targets(browser, base, noon):
         if page.locator('.insight a').count():
             break
         page.locator('[data-act=fact-next]').click()
-    page.locator('[data-act="open-settings"]').click()  # The portrait picker moved into Settings (R3).
+    navigate(page, "more")
+    page.locator('[data-act="open-settings"]').click()
     portrait_height = page.evaluate("document.querySelector('.portrait-upload').getBoundingClientRect().height")
     page.locator('[data-sheet] [data-act="cancel"]').click()
+    navigate(page, "home")
     heights = page.evaluate("""() => ({links:[...document.querySelectorAll('.insight a')].map(a=>a.getBoundingClientRect().height)})""")
     check("Add portrait and the fact source link are at least 44px tall", portrait_height >= 44 and heights["links"] and all(h >= 44 for h in heights["links"]))
     scale = page.evaluate("""() => { const px=s=>parseFloat(getComputedStyle(document.querySelector(s)).fontSize); return [px('.fact-actions .text-link'), px('.fact-body'), px('.insight h2'), px('.top h1')]}""")
@@ -476,15 +478,16 @@ def audit_labels(browser, base, noon):
         night = page.locator('[data-setting="night"]').inner_text().strip()
         care = page.locator('[data-sheet] [data-act="open-care"]').inner_text().strip()  # R3: Care connection moved from More to Settings
         close_settings(page)
-        page.locator('[data-act="open-more"]').click()
-        rows = page.locator("[data-sheet] .nav-row").all_inner_texts()
+        navigate(page, "more")
+        rows = page.locator(".nav.icons .nav-row").all_inner_texts()
         check(f"{lang}: Night rules and Care labels say what they do, and the More list has the Reminder row", night == want[0] and want[1] in [r.strip() for r in rows] and care == want[2])
         page.context.close()
 
 
 def audit_gallery_controls(browser, base, noon):
     page = open_app(browser, base, 390, 844, noon, theme="off")
-    page.locator('[data-act="open-settings"]').click()  # The duty change moved into Settings (R3).
+    navigate(page, "more")
+    page.locator('[data-act="open-settings"]').click()
     duty = page.locator('[data-sheet] [data-act="duty"]')
     check("Settings offers a visible duty control", duty.count() == 1 and duty.is_visible())
     if duty.count():
@@ -510,24 +513,21 @@ def audit_gallery_controls(browser, base, noon):
     check("Settings contains the signed-in person's name", page.locator(".settings-card .account-name").inner_text() == "Rowan")
     close_settings(page)
     header = page.locator(".screen-top").bounding_box()
-    check("Screen header holds only Home, the title and the search button, in one row", page.locator(".screen-top > *").count() == 3 and header["height"] <= 72)
-    # look match (2026-11-11): the screen header is the mockup's title bar: 24 px title, a drawn chevron on a 48 px outlined Home button
+    check("Screen header holds spacer, the centered title and the search button, in one row", page.locator(".screen-top > *").count() == 3 and header["height"] <= 72)
+    # Bottom tab bar replaces the top-left Home button on peer tabs; Timeline keeps the 48 px outlined search button and 24 px title.
     bar = page.evaluate("""() => {const top=document.querySelector('.screen-top'),b=top.querySelector('button'),h=top.querySelector('h1');
       return {shared:top.classList.contains('bar'),title:getComputedStyle(h).fontSize,drawn:!!b.querySelector('svg.glyph .ln'),typed:b.textContent.includes('\\u2039'),
         height:Math.round(b.getBoundingClientRect().height),outline:getComputedStyle(b).borderTopWidth}}""")
-    check("Screen header is the shared title bar: 24 px title, drawn chevron, 48 px outlined Home button",
+    check("Screen header is the shared title bar: 24 px title, drawn icon, 48 px outlined action button",
           bar["shared"] and bar["title"] == "24px" and bar["drawn"] and not bar["typed"] and bar["height"] == 48 and bar["outline"] == "2px")
-    navigate(page, "home")
-    page.locator('[data-act="open-more"]').click()
+    navigate(page, "more")
     page.set_viewport_size({"width":320,"height":740})
-    more_header = page.locator("[data-sheet] header.bar").bounding_box()
-    check("More keeps Home and the title in one row at 320px", more_header["height"] <= 72 and page.locator("[data-sheet] .settings-card").count() == 0)
-    page.locator('[data-sheet] [data-act="cancel"]').click()
+    more_header = page.locator(".screen-top").bounding_box()
+    check("More tab keeps the title in one row at 320px", more_header["height"] <= 72 and page.locator(".settings-card").count() == 0)
     page.locator('[data-act="open-settings"]').click()
     settings_header = page.locator("[data-sheet] header.bar").bounding_box()
-    check("Settings keep Home and the title in one row at 320px and hold the settings card", settings_header["height"] <= 72 and page.locator("[data-sheet] .settings-card").count() >= 1)
+    check("Settings keep More back and the title in one row at 320px and hold the settings card", settings_header["height"] <= 72 and page.locator("[data-sheet] .settings-card").count() >= 1)
     page.locator('[data-sheet] [data-act="cancel"]').click()
-    page.locator('[data-act="open-more"]').click()
     page.set_viewport_size({"width":390,"height":844})
     page.locator('[data-act="open-note"]').click()
     check("a log form carries no Settings link; Settings is its own screen", page.locator("[data-sheet]").get_by_text("Settings", exact=True).count() == 0 and page.locator(".settings-card").count() == 0)

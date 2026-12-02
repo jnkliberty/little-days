@@ -78,9 +78,9 @@ def audit_chips(browser, base):
         {"id": "c-tummy", "type": "other", "what": "tummy", "dur": 8, "t": 380, "by": "Sam"},
     ]
     page = timeline_page(browser, base, entries)
-    page.locator('[data-act="tab"][data-arg="home"]').click()
+    page.locator('.tabbar [data-act="tab"][data-arg="home"]').click()
     page.locator('[data-scroll]').evaluate("el => el.scrollTop = el.scrollHeight")
-    page.locator('[data-act="tab"][data-arg="log"]').click()
+    page.locator('.tabbar [data-act="tab"][data-arg="log"]').click()
     check("Timeline opens at its filters after scrolling Home",
           page.locator("[data-scroll]").evaluate("el => el.scrollTop") == 0)
     chips = page.evaluate("[...document.querySelectorAll('.chips .chip')].map(c => [c.dataset.arg, c.textContent.trim(), c.getAttribute('aria-pressed')])")
@@ -244,11 +244,150 @@ def audit_night_and_spanish(browser, base):
             page.context.close()
 
 
+def audit_unknown_units_midnight_dst(browser, base):
+    """Failure case: unknown-unit temp crashes metric or shows 32.0 F, unknown-unit bottle/pump shows mL/oz, midnight drops records, or DST note-only edit shifts start/end by 1 h."""
+    entries = [
+        {"id": "u-temp", "type": "temp", "c": None, "value": 98.6, "unit": "unknown", "t": 300, "by": "Sam"},
+        {"id": "u-bottle", "type": "bottle", "ml": 4, "unit": "unknown", "milk": "formula", "t": 360, "by": "Sam"},
+        {"id": "u-pump", "type": "pump", "ml": 3, "unit": "unknown", "t": 420, "by": "Sam"},
+    ]
+    # Metric mode: Timeline must render without error and show unknown unit instead of crashing
+    page = timeline_page(browser, base, entries)
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    temp_text = page.locator('[data-row="u-temp"]').inner_text()
+    bottle_text = page.locator('[data-row="u-bottle"]').inner_text()
+    pump_text = page.locator('[data-row="u-pump"]').inner_text()
+    check(f"unknown-unit temp renders without crashing in metric: {temp_text!r}", not errors and "98.6" in temp_text and "unit unknown" in temp_text)
+    check(f"unknown-unit bottle/pump show unit unknown instead of mL: {bottle_text!r} / {pump_text!r}",
+          "unit unknown" in bottle_text and "mL" not in bottle_text and "unit unknown" in pump_text and "mL" not in pump_text)
+    page.context.close()
+
+    # US mode: unknown-unit temp must NOT show 32.0 °F
+    page = open_app(browser, base, 390, 844, AT, lang="en")
+    page.st["preferences"]["units"] = "us"
+    page.st["entries"] = entries
+    page.route(re.compile(r"/api/state(\?.*)?$"), lambda route: route.fulfill(json=page.st))
+    page.reload()
+    page.locator('.tile[data-act="open-feed"]').wait_for()
+    navigate(page, "log")
+    us_temp = page.locator('[data-row="u-temp"]').inner_text()
+    check(f"unknown-unit temp in US mode does not show 32.0 F: {us_temp!r}", "32.0" not in us_temp and "unit unknown" in us_temp)
+    page.context.close()
+
+    # Midnight rollover offline: syncDayAxis shifts S.entries and keeps yesterday visible on Home/Timeline
+    page = open_app(browser, base, 390, 844, datetime.fromisoformat("2026-11-10T23:59:00-06:00"), lang="en")
+    page.st["today"] = "2026-11-10"
+    page.st["entries"] = [{"id": "m-feed", "type": "feed", "side": "L", "dur": 10, "t": 1410, "by": "Sam"}]
+    page.route(re.compile(r"/api/state(\?.*)?$"), lambda route: route.fulfill(json=page.st))
+    page.reload()
+    page.locator('.tile[data-act="open-feed"]').wait_for()
+    page.route(re.compile(r"/api/state(\?.*)?$"), lambda route: route.abort())
+    page.clock.set_fixed_time(datetime.fromisoformat("2026-11-11T00:01:00-06:00"))
+    page.evaluate("render()")
+    shifted = page.evaluate("({date: S.entryDate, t: S.entries[0]?.t, home: document.body.innerText})")
+    check(f"midnight rollover shifts S.entries in place and keeps Latest populated: {shifted['t']}",
+          shifted["date"] == "2026-11-11" and shifted["t"] == -30 and "Nothing logged yet" not in shifted["home"])
+    page.context.close()
+
+    # DST note-only edit in America/Chicago on 2026-03-09 for a 2026-03-07 sleep must preserve exact start/end ISO
+    dst_now = datetime.fromisoformat("2026-03-09T12:00:00-05:00")
+    pre_dst = {
+        "id": "sleep:77", "type": "sleep", "nap": False, "dur": 60,
+        "t": -2 * 1440 + 20 * 60, "tEnd": -2 * 1440 + 21 * 60,
+        "startISO": "2026-03-08T02:00:00.000Z", "endISO": "2026-03-08T03:00:00.000Z",
+        "by": "Sam", "note": "Before",
+    }
+    page = open_app(browser, base, 390, 844, dst_now, lang="en")
+    page.route("**/api/session", lambda route: route.fulfill(json={
+        "authenticated": True, "csrf": "c", "me": {"id": 1, "name": "Sam"}, "tz": "America/Chicago", "labels": {}, "careLink": False, "ai": False,
+    }))
+    page.st["today"] = "2026-03-09"
+    page.st["entries"] = [pre_dst]
+    saved_patches = []
+    page.route(re.compile(r"/api/state(\?.*)?$"), lambda route: route.fulfill(json=page.st))
+    page.route("**/api/events/*", lambda route: (saved_patches.append(route.request.post_data_json), route.fulfill(json={"status": "saved", "id": "sleep:77", "state": page.st})))
+    page.reload()
+    page.locator('.tile[data-act="open-feed"]').wait_for()
+    navigate(page, "log")
+    page.locator('[data-row="sleep:77"] .rowedit').click()
+    page.locator('[data-more-details] summary').click()
+    page.locator('[data-fid="editNote"]').fill("Updated note only")
+    page.locator('.sh-foot [data-act="save"]').click()
+    page.wait_for_timeout(150)
+    ev = saved_patches[-1]["event"] if saved_patches else {}
+    check(f"DST note-only edit preserves exact start/end UTC ISO: {ev}",
+          ev.get("start") == "2026-03-08T02:00:00.000Z" and ev.get("end") == "2026-03-08T03:00:00.000Z")
+
+    # Manual sleep 1:30 AM -> 3:30 AM across spring-forward in America/Chicago must save 07:30Z -> 08:30Z (60 min, not 09:30Z)
+    saved_posts = []
+    page.route("**/api/events", lambda route: (saved_posts.append(route.request.post_data_json), route.fulfill(json={"status": "saved", "id": "sleep:88", "state": page.st})))
+    page.evaluate("""() => {
+      S.sheet = { kind: 'sleep', manual: true, manualDate: '2026-03-08', hour: '1', minute: '30', period: 'AM', endHour: '3', endMinute: '30', endPeriod: 'AM', manualMinutesTyped: false, nap: false, manualDuration: '60', note: '' };
+      syncRange('manualEndClock');
+      render();
+    }""")
+    page.locator('.sh-foot [data-act="save"]').click()
+    page.wait_for_timeout(150)
+    sev = saved_posts[-1]["event"] if saved_posts else {}
+    check(f"DST spring-forward manual sleep 1:30 AM to 3:30 AM preserves 3:30 AM end (08:30Z, 60 min): {sev}",
+          sev.get("start") == "2026-03-08T07:30:00.000Z" and sev.get("end") == "2026-03-08T08:30:00.000Z" and sev.get("duration") == 60)
+
+    # Bottle 1:30 AM -> 3:30 AM on March 8 changed to March 7 updates duration to 120 and posts 09:30Z end
+    page.evaluate("""() => {
+      S.sheet = { kind: 'feed', tab: 'bottle', ml: 90, milk: 'formula', manualDate: '2026-03-08', hour: '1', minute: '30', period: 'AM', endHour: '3', endMinute: '30', endPeriod: 'AM', timeEdited: true, endEdited: true, manualDuration: '60', note: '' };
+      syncRange('manualEndClock');
+      S.sheet.manualDate = '2026-03-07';
+      syncRange('manualDate');
+      render();
+    }""")
+    page.locator('.sh-foot [data-act="save"]').click()
+    page.wait_for_timeout(150)
+    bev = saved_posts[-1]["event"] if saved_posts else {}
+    check(f"Changing bottle date across DST recomputes duration and saves 3:30 AM end: {bev}",
+          bev.get("start") == "2026-03-07T07:30:00.000Z" and bev.get("end") == "2026-03-07T09:30:00.000Z" and bev.get("duration") == 120)
+
+    # Partial growth save clears weight + Retry action, preserves recumbent + growthPair, and shows Saved part heading
+    growth_posts = []
+    def handle_growth(route):
+        body = route.request.post_data_json
+        growth_posts.append(body)
+        if len(growth_posts) == 1:
+            route.fulfill(json={"status": "failed", "operationId": body["operationId"], "partial": True, "savedIds": ["weight:501"], "error": "Invalid height"})
+        else:
+            route.fulfill(json={"status": "saved", "id": "height:601", "state": page.st})
+    page.unroute("**/api/events")
+    page.route("**/api/events", handle_growth)
+    page.evaluate("""() => {
+      S.sheet = { kind: 'growth', weight: '5.5', length: '58', head: '', wu: 'kg', lu: 'cm', hu: 'cm', recumbent: true, manualDate: '2026-03-09', hour: '11', minute: '00', period: 'AM', note: '' };
+      S.retryAction = () => { window.__staleRetryCalled = true; };
+      render();
+    }""")
+    page.locator('.sh-foot [data-act="save"]').click()
+    page.wait_for_timeout(150)
+    pstate = page.evaluate("({weight: S.sheet?.weight, length: S.sheet?.length, pair: S.sheet?._growthPair, retry: !!S.retryAction, statusText: document.querySelector('[data-status]')?.innerText || ''})")
+    check(f"Partial growth failure clears weight & Retry button, keeps pair, and says saved part: {pstate}",
+          pstate["weight"] == "" and pstate["length"] == "58" and bool(pstate["pair"]) and not pstate["retry"] and "Saved part of this entry" in pstate["statusText"] and "Weight saved" in pstate["statusText"])
+    page.locator('.sh-foot [data-act="save"]').click()
+    page.wait_for_timeout(150)
+    second_growth = growth_posts[-1]["event"] if len(growth_posts) >= 2 else {}
+    check(f"Retrying remaining growth sends height only with original growthPair & recumbent: {second_growth}",
+          "kg" not in second_growth and second_growth.get("cm") == 58 and second_growth.get("recumbent") is True and second_growth.get("growthPair") == pstate["pair"])
+
+    # Huge typed duration must reject cleanly without throwing RangeError
+    huge_ok = page.evaluate("""() => {
+      S.sheet = { kind: 'edit', id: 'sleep:77', editDate: '2026-03-07', hh: '8', mm: '00', period: 'PM', valueEndHour: '9', valueEndMinute: '00', valueEndPeriod: 'PM', valueDur: '999999999999999', minutesTyped: true, valueNap: false, loadedRange: { date: '2026-03-07', start: { hh: '8', mm: '00', period: 'PM' }, end: { hh: '9', mm: '00', period: 'PM' }, expected: { start: '2026-03-08T02:00:00.000Z', end: '2026-03-08T03:00:00.000Z' } } };
+      return validEditRange(S.sheet, S.sheet.valueDur);
+    }""")
+    check("Huge typed duration rejects cleanly without RangeError", huge_ok is False)
+    page.context.close()
+
+
 def main():
     server, base = start_static_server()
     with sync_playwright() as pw:
         browser = launch_browser(pw)
-        for audit in (audit_chips, audit_rows, audit_midnight_split, audit_earlier_days, audit_search_button, audit_night_and_spanish):
+        for audit in (audit_chips, audit_rows, audit_midnight_split, audit_earlier_days, audit_search_button, audit_night_and_spanish, audit_unknown_units_midnight_dst):
             guarded(audit, browser, base)
         browser.close()
     server.shutdown()

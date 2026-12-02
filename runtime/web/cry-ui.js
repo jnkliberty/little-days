@@ -501,23 +501,24 @@ globalThis.LittleDaysCryUI = (() => {
     return `<section class="card cry-ask t-plain" aria-labelledby="ask-t"><h2 id="ask-t">${q}</h2><div class="chips" role="group" aria-label="${q}">${chips}</div><button type="button" class="textlink" data-act="cry-ask-skip">${tr('skip')}</button></section>`;
   }
   function answerHome(k) {
-    const ask = C.home.ask;
+    const ask = C.home.ask, owner = C.owner, home = C.home;
     if (!ask || !ANSWERS.includes(k)) return;
-    C.home.hidden.add(ask.id);
+    home.hidden.add(ask.id);
     const c = clockOfISO(ask.occurredAt);
     api().patch(ask.id, {stoppedBy: k}).then(reply => {
+      if (C.owner !== owner || C.home !== home) return;
       if (reply.status !== 200) throw new Error('refused');
       undoToast(ask.id, k, () => (k === 'nothing' ? tr('savedNone', c) : tr('savedAns', answerWord(k), c)));
       if (C.list.state === 'ok') void loadList();
-    }).catch(() => { C.home.hidden.delete(ask.id); changeFailed(); void pollHome(); }).finally(() => render());
+    }).catch(() => { if (C.owner !== owner || C.home !== home) return; home.hidden.delete(ask.id); changeFailed(); void pollHome(); }).finally(() => { if (C.owner === owner) render(); });
     render();
   }
   function skipHome() {
-    const ask = C.home.ask;
+    const ask = C.home.ask, owner = C.owner, home = C.home;
     if (!ask) return;
-    C.home.hidden.add(ask.id);
-    api().patch(ask.id, {skipped: true}).then(reply => { if (reply.status !== 200) throw new Error('refused'); })
-      .catch(() => { C.home.hidden.delete(ask.id); changeFailed(); void pollHome(); }).finally(() => render());
+    home.hidden.add(ask.id);
+    api().patch(ask.id, {skipped: true}).then(reply => { if (C.owner !== owner || C.home !== home) return; if (reply.status !== 200) throw new Error('refused'); })
+      .catch(() => { if (C.owner !== owner || C.home !== home) return; home.hidden.delete(ask.id); changeFailed(); void pollHome(); }).finally(() => { if (C.owner === owner) render(); });
     render();
   }
 
@@ -536,17 +537,18 @@ globalThis.LittleDaysCryUI = (() => {
   }
   // Undo removes the answer only while it is still the answer of the cry (the server compares it with `was`).
   function undoAnswer() {
-    const undo = S.toast?.cryUndo;
+    const undo = S.toast?.cryUndo, owner = C.owner, home = C.home;
     if (!undo) return;
     clearTimeout(toastTimer); S.toast = null;
     api().patch(undo.id, {stoppedBy: '', was: undo.was}).then(reply => {
+      if (C.owner !== owner || C.home !== home) return;
       if (reply.status !== 200) throw new Error('refused');
       // changed: false means another answer was saved since this one (the server compared it with `was`): that answer stays.
       const now = reply.body?.changed === false ? reply.body.stoppedBy : null;
-      C.home.hidden.delete(undo.id);
+      home.hidden.delete(undo.id);
       if (now && ANSWERS.includes(now)) { const a = answerWord(now); showDone(tr('notUndone', a.charAt(0).toLowerCase() + a.slice(1))); return; }
       if (reply.body?.changed !== false) showDone(t('undone'));
-    }).catch(changeFailed).finally(() => { void pollHome(); if (C.list.state === 'ok') void loadList(); render(); });
+    }).catch(() => { if (C.owner === owner) changeFailed(); }).finally(() => { if (C.owner !== owner) return; void pollHome(); if (C.list.state === 'ok') void loadList(); render(); });
     render();
   }
 
@@ -757,14 +759,15 @@ globalThis.LittleDaysCryUI = (() => {
   }
   // "Delete" on the strip: no question, no Undo. The cry takes no new clip.
   function deleteStripClip() {
-    const tap = C.tap;
+    const tap = C.tap, owner = C.owner;
     if (!tap) return;
     api().deleteClip(tap.id).then(reply => {
+      if (C.owner !== owner || C.tap !== tap) return;
       if (reply.status !== 200) throw new Error('refused');
       tap.queue?.stop('clip-deleted');
       tap.strip = 'gone';
       relist();
-    }).catch(changeFailed).finally(() => render());
+    }).catch(() => { if (C.owner === owner) changeFailed(); }).finally(() => { if (C.owner === owner) render(); });
   }
   // "Try again" after a blocked microphone: the same cry asks for the microphone again. The server still decides if it takes a clip.
   function retryMic() {
@@ -791,12 +794,12 @@ globalThis.LittleDaysCryUI = (() => {
   }
   // One save at a time: both buttons wait for the reply, so On and Off cannot reach the server out of order.
   function saveSound(v) {
-    const home = C.home;
+    const home = C.home, owner = C.owner;
     if ((v !== 'on' && v !== 'off') || home.saving) return;
     const before = home.sound;
     Object.assign(home, {sound: v, saving: true});
-    api().sound(v).then(reply => { if (reply.status !== 200) throw new Error('refused'); })
-      .catch(() => { home.sound = before; changeFailed(); }).finally(() => { home.saving = false; home.rev++; void pollHome(); render(); });
+    api().sound(v).then(reply => { if (C.owner !== owner || C.home !== home) return; if (reply.status !== 200) throw new Error('refused'); })
+      .catch(() => { if (C.owner !== owner || C.home !== home) return; home.sound = before; changeFailed(); }).finally(() => { if (C.owner !== owner || C.home !== home) return; home.saving = false; home.rev++; void pollHome(); render(); });
     render();
   }
   // The Home reply came while Settings was open: the two buttons change in place, so the screen does not move.

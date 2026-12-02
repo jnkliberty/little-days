@@ -80,24 +80,27 @@ def check(name, condition):
 
 def navigate(page, tab):
     page.locator(".app").wait_for()
-    back = page.locator(".screen-top [data-arg=home], .screen-top [data-act=chat-back]")
+    back = page.locator(".screen-top [data-act=chat-back]")
     if back.count():
         back.click()
-    if tab != "home":
+    bar_btn = page.locator(f'.tabbar [data-act="tab"][data-arg="{tab}"]')
+    if bar_btn.count():
+        bar_btn.first.click()
+    elif tab != "home":
         link = page.locator(f'.wrap [data-act=tab][data-arg="{tab}"]')
         if link.count():
             link.first.click()
-        else:  # round 3: an empty Home has no Today card, so no Timeline link; open the tab directly
+        else:
             page.evaluate(f"act('tab','{tab}')")
-        if tab == "log":  # the Timeline loads its earlier day on opening and redraws when it arrives
-            page.wait_for_load_state("networkidle")
+    if tab == "log":  # the Timeline loads its earlier day on opening and redraws when it arrives
+        page.wait_for_load_state("networkidle")
 
 
 def open_settings(page):
-    # Settings open from the Settings row on Home (R3). They were in More (owner request, 2026-11-09).
+    # Settings live in the More bottom tab (owner feedback, 2026-12-01).
     if not page.locator(".settings-card").count():
         page.settings_from = page.evaluate("S.tab")
-        navigate(page, "home")
+        navigate(page, "more")
         page.locator('[data-act="open-settings"]').click()
     page.locator(".settings-card").first.scroll_into_view_if_needed()
     if not page.locator("[data-night]").count() and page.locator('[data-act="night-open"]').count():
@@ -107,8 +110,9 @@ def open_settings(page):
 def close_settings(page):
     if page.locator(".settings-card").count():
         page.locator('[data-sheet] [data-act="cancel"]').click()
-    if getattr(page, "settings_from", "home") != "home":
-        navigate(page, page.settings_from)
+    target = getattr(page, "settings_from", "home")
+    if page.evaluate("S.tab") != target:
+        navigate(page, target)
     page.settings_from = "home"
 
 
@@ -230,6 +234,7 @@ def audit_upcoming_appointment_time(page, loaded):
 
 
 def audit_care_screen(page, care_state, care_writes):
+    navigate(page, "more")
     page.locator('[data-act="open-settings"]').click()
     page.locator('[data-sheet] [data-act="open-care"]').click()  # round 3: the Care connection row shows the state
     fill_care_clock(page, "careStart", "2026-10-25", "12", "30", "AM")
@@ -263,6 +268,9 @@ def audit_care_screen(page, care_state, care_writes):
     check("revocation removes the own confirmation from the source view",care_writes[-1][0]=="POST" and len(care_state["confirmations"])==0)
     check("care data is not written to browser local storage",page.evaluate("Object.keys(localStorage).every(key => !key.toLowerCase().includes('care'))"))
     page.get_by_role("button", name="Cancel", exact=True).click()
+    if page.locator("[data-sheet]").count():
+        page.locator('[data-sheet] [data-act="cancel"]').click()
+    navigate(page, "home")
 
 
 def audit_person_switch(page, session_state):
@@ -352,10 +360,10 @@ def audit_long_responsive_timeline(page, loaded):
     for width in [768,1440]:
         page.set_viewport_size({"width":width,"height":900})
         page.locator('[data-scroll]').evaluate("el=>el.scrollTop=el.scrollHeight")
-        nav=page.evaluate("""() => {const sc=document.querySelector('[data-scroll]'),b=document.querySelector('.screen-top [data-arg=home]'),r=b.getBoundingClientRect();return {overflow:document.documentElement.scrollWidth>innerWidth,scrolls:sc.scrollHeight>sc.clientHeight,visible:r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight}}""")
+        nav=page.evaluate("""() => {const sc=document.querySelector('[data-scroll]'),b=document.querySelector('.tabbar [data-arg="home"]'),r=b.getBoundingClientRect();return {overflow:document.documentElement.scrollWidth>innerWidth,scrolls:sc.scrollHeight>sc.clientHeight,visible:r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight}}""")
         check(f"{width}px long timeline scrolls while Home remains reachable",not nav["overflow"] and nav["scrolls"] and nav["visible"])
         navigate(page, "home")
-        assert page.locator("nav.nav button").count() == 5
+        assert page.locator(".tabbar .tab-btn").count() == 5
         navigate(page, "log")
 
 
@@ -363,13 +371,12 @@ def audit_responsive_shell(page, width, height, evidence):
     page.set_viewport_size({"width":width,"height":height})
     metrics=page.evaluate("""() => {const app=document.querySelector('.app.phone'),home=document.querySelector('.wrap'),a=app.getBoundingClientRect();return {doc:document.documentElement.scrollWidth,view:innerWidth,appWidth:a.width,columns:getComputedStyle(home).gridTemplateColumns.split(' ').length,appBottom:a.bottom,viewBottom:innerHeight}}""")
     reachable=True
-    for button in page.locator("nav.nav button").all():
-        button.scroll_into_view_if_needed()
+    for button in page.locator(".tabbar .tab-btn").all():
         r=button.bounding_box()
-        reachable=reachable and r["width"]>=44 and r["height"]>=44 and r["y"]>=0 and r["y"]+r["height"]<=height+1
-    check(f"{width}px shell has one column capped at 480px and five reachable nav rows",
+        reachable=reachable and r["width"]>=44 and r["height"]>=48 and r["y"]>=0 and r["y"]+r["height"]<=height+1
+    check(f"{width}px shell has one column capped at 480px and five reachable bottom tabs",
           metrics["appWidth"]==min(width,480) and metrics["columns"]==1 and metrics["doc"]<=metrics["view"]
-          and metrics["appBottom"]<=metrics["viewBottom"]+1 and page.locator("nav.nav button").count()==5 and reachable)
+          and metrics["appBottom"]<=metrics["viewBottom"]+1 and page.locator(".tabbar .tab-btn").count()==5 and page.locator(".wrap nav.nav").count()==0 and reachable)
     page.screenshot(path=str(evidence/f"after-{width}.png"))
     open_settings(page)
     panel=page.locator(".settings-card").first.bounding_box()
@@ -419,6 +426,7 @@ def audit_settings_content(page):
         page.evaluate("S.sheet=null;S.drafts={};render()")
     page.unroute('**/api/duty', save_duty)
     page.evaluate("duty=>{S.lang='en';S.duty=duty;render()}", original_duty)
+    navigate(page, "home")
 
 
 def audit_more_details(page):
@@ -864,23 +872,65 @@ def audit_forms_look(browser, base):
 
 
 def audit_more_look(browser, base):
-    """Changed (R4, binding notes): "Log something else" is a full screen with the title bar and one card of nav rows, each with an icon block and a chevron. No record row is dropped; Care connection moved to Settings."""
+    """Owner feedback (2026-12-01): More is the 5th bottom tab, holding Settings, Ask AI (when connected), and the 12 Log something else rows."""
     at = datetime.fromisoformat("2026-11-10T12:00:00-06:00")
     rows_en = ["Medicine", "Temperature", "Note", "Appointment", "Doctor visit", "Growth", "Handoff note", "Solids", "Tummy time", "Bath", "Milestone", "Reminder"]
     for lang in ("en", "es"):
         for width in (390, 360):
             page = open_app(browser, base, width, 844, at, lang=lang, theme="off")
             page.set_default_timeout(5000)
-            page.locator('[data-act="open-more"]').click()
-            m = page.evaluate("""() => { const root = document.querySelector('[data-sheet]'), cards = [...root.querySelectorAll('.card.nav')], rows = [...root.querySelectorAll('.card.nav .nav-row')], r = e => e.getBoundingClientRect();
-                return {full: root.classList.contains('formscreen') && Math.round(r(root).width) === innerWidth, bar: !!root.querySelector('header.bar h1'), cards: cards.length, rows: rows.length, icons: rows.filter(x => x.querySelector('svg.ico')).length, chev: rows.filter(x => x.querySelector('svg.glyph')).length,
-                    labels: rows.map(x => x.textContent.trim()), tall: rows.every(x => r(x).height >= 48), sideways: root.scrollWidth > root.clientWidth}; }""")
-            check(f"{lang} {width} More: a full screen with a title bar and one card: {m['full']} {m['bar']} {m['cards']}", m["full"] and m["bar"] and m["cards"] == 1)
-            check(f"{lang} {width} More: all 12 rows stay, each with an icon block and a chevron glyph: {m['rows']} {m['icons']} {m['chev']}", m["rows"] == 12 and m["icons"] == 12 and m["chev"] == 12 and m["tall"] and not m["sideways"])
+            navigate(page, "more")
+            m = page.evaluate("""() => { const root = document.querySelector('.main'), logNav = root.querySelector('.nav.icons'), rows = [...logNav.querySelectorAll('.nav-row')], r = e => e.getBoundingClientRect();
+                return {title: root.querySelector('.screen-top h1')?.textContent.trim(), settings: !!root.querySelector('[data-act="open-settings"]'), rows: rows.length, icons: rows.filter(x => x.querySelector('svg.ico')).length, chev: rows.filter(x => x.querySelector('svg.glyph')).length,
+                    labels: rows.map(x => x.textContent.trim()), tall: rows.every(x => r(x).height >= 48), sideways: document.documentElement.scrollWidth > innerWidth, tabActive: root.querySelector('.tabbar [data-arg="more"]')?.getAttribute('aria-current')}; }""")
+            check(f"{lang} {width} More tab: shows More title, Settings row and active tabbar state: {m['title']} {m['settings']} {m['tabActive']}", m["title"] == ("More" if lang == "en" else "Más") and m["settings"] and m["tabActive"] == "page")
+            check(f"{lang} {width} More tab: all 12 Log something else rows stay, each with an icon block and a chevron glyph: {m['rows']} {m['icons']} {m['chev']}", m["rows"] == 12 and m["icons"] == 12 and m["chev"] == 12 and m["tall"] and not m["sideways"])
             if lang == "en":
-                check(f"More: no record row is dropped or renamed, and Reminder is present: {m['labels']}", sorted(m["labels"]) == sorted(rows_en) and "Reminder" in m["labels"])
+                check(f"More tab: no record row is dropped or renamed, and Reminder is present: {m['labels']}", sorted(m["labels"]) == sorted(rows_en) and "Reminder" in m["labels"])
             if width == 390:
                 page.screenshot(path=str(Path(os.environ.get("LOOK_SHOTS", "/tmp")) / f"more-{lang}.png"))
+            page.context.close()
+
+
+def audit_bottom_nav_bar(browser, base):
+    """Failure case: bottom tab bar drops a tab, overflows narrow screens, loses active state, fails to scroll to top on re-tap, or stays visible inside Ask AI."""
+    at = datetime.fromisoformat("2026-11-10T12:00:00-06:00")
+    for lang, want in (("en", ["Home", "Timeline", "Charts", "Photos", "More"]), ("es", ["Inicio", "Historial", "Gráficas", "Fotos", "Más"])):
+        for width in (320, 390, 1440):
+            page = open_app(browser, base, width, 844, at, lang=lang, theme="off")
+            page.set_default_timeout(5000)
+            bar = page.evaluate("""() => {
+                const btns = [...document.querySelectorAll('.tabbar .tab-btn')];
+                return {labels: btns.map(b => b.textContent.trim()), args: btns.map(b => b.dataset.arg),
+                        current: btns.filter(b => b.getAttribute('aria-current') === 'page').map(b => b.dataset.arg),
+                        tall: btns.every(b => b.getBoundingClientRect().height >= 48),
+                        wide: btns.every(b => b.getBoundingClientRect().width >= 44),
+                        overflow: document.documentElement.scrollWidth > innerWidth,
+                        homeNav: document.querySelectorAll('.wrap nav.nav').length};
+            }""")
+            check(f"bottom bar {lang} {width}px: 5 tabs, Home active, 44x48+ targets, no overflow or duplicate Home nav: {bar}",
+                  bar["labels"] == want and bar["args"] == ["home", "log", "charts", "photos", "more"]
+                  and bar["current"] == ["home"] and bar["tall"] and bar["wide"] and not bar["overflow"] and bar["homeNav"] == 0)
+            if width == 390:
+                # Switching tabs updates aria-current and removes redundant top-left Home buttons on peer tabs.
+                for tab in ("log", "charts", "photos", "more", "home"):
+                    page.locator(f'.tabbar [data-arg="{tab}"]').click()
+                    active = page.evaluate("document.querySelector('.tabbar [aria-current=\"page\"]')?.dataset.arg")
+                    peer_back = page.locator('.screen-top .back').count() if tab != "log" else page.locator('.screen-top [data-arg="home"]').count()
+                    check(f"bottom bar {lang}: tapping {tab} makes it active without a redundant Home back button", active == tab and peer_back == 0)
+                # Re-tapping active tab scrolls back to top.
+                page.locator('[data-scroll]').evaluate("el => el.scrollTop = 200")
+                page.locator('.tabbar [data-arg="home"]').click()
+                check(f"bottom bar {lang}: tapping active Home scrolls back to top", page.locator('[data-scroll]').evaluate("el => el.scrollTop") == 0)
+                # Opening Ask AI from More hides the bottom bar and labels the back button More.
+                page.locator('.tabbar [data-arg="more"]').click()
+                page.locator('[data-act="ask-ai"]').click()
+                chat_back = page.locator('.screen-top [data-act="chat-back"]').inner_text().strip()
+                check(f"bottom bar {lang}: Ask AI from More hides tabbar and shows More back button ({chat_back!r})",
+                      page.locator('.tabbar').count() == 0 and chat_back == want[4])
+                page.locator('.screen-top [data-act="chat-back"]').click()
+                check(f"bottom bar {lang}: leaving Ask AI returns to More with tabbar restored",
+                      page.evaluate("S.tab") == "more" and page.locator('.tabbar [aria-current="page"]').get_attribute("data-arg") == "more")
             page.context.close()
 
 
@@ -997,7 +1047,7 @@ def audit_design_review_r2(browser, base):
         page.context.close()
         page = open_app(browser, base, 390, 844, at, lang=lang, theme="off")
         page.set_default_timeout(5000)
-        page.locator('[data-act="open-more"]').click()
+        navigate(page, "more")
         page.locator('[data-act="open-med"]').click()
         m = page.evaluate("""() => { const save = document.querySelector('[data-sheet] [data-act="save"]'), foot = document.querySelector('.sh-foot'), hint = document.querySelector('.sh-foot [data-save-hint]'), cs = getComputedStyle(save);
             return {bg: cs.backgroundColor, opacity: +getComputedStyle(save).opacity, h: Math.round(save.getBoundingClientRect().height), disabled: save.disabled, foot: Math.round(save.getBoundingClientRect().bottom - hint.getBoundingClientRect().top), hint: Math.round(hint.getBoundingClientRect().height), text: hint.textContent}; }""")
@@ -1012,9 +1062,9 @@ def audit_design_review_r2(browser, base):
     page.context.close()
     page = open_app(browser, base, 390, 844, at, lang="en", theme="on")
     page.set_default_timeout(5000)
-    page.locator('[data-act="open-more"]').click()
+    navigate(page, "more")
     m = page.evaluate("""() => { const lum = c => { const [r, g, b] = c.match(/\\d+/g).map(Number).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
-        const plate = getComputedStyle(document.querySelector('.nav-row .plate')).fill, line = getComputedStyle(document.querySelector('.nav-row .ln')).stroke, page = getComputedStyle(document.body).backgroundColor;
+        const plate = getComputedStyle(document.querySelector('.nav.icons .nav-row .plate')).fill, line = getComputedStyle(document.querySelector('.nav.icons .nav-row .ln')).stroke, page = getComputedStyle(document.body).backgroundColor;
         return {plate: lum(plate), line: lum(line), plateRaw: plate, lineRaw: line}; }""")
     check(f"R2-6 night: the plain icon block is dark (not a near-white square) and its line is light: {m}", m["plate"] < .12 and m["line"] > .5)
     page.context.close()
@@ -1076,14 +1126,19 @@ NIGHT_HOME = [
     ("running card glyph", ".run-card .ico", "glyph"), ("running card button text", ".run-card .back", "text"), ("running card button border", ".run-card .back", "border"),
     ("Latest title", ".card > h2", "text"), ("Latest row title", ".row strong", "text"), ("Latest row line", ".row .sub", "text"), ("Latest row glyph", ".row .ico", "glyph"),
     ("Timeline link", ".textlink", "text"),
+    ("tab bar active text", ".tab-btn.is-active", "text"), ("tab bar active glyph", ".tab-btn.is-active svg", "glyph"),
+    ("tab bar text", ".tab-btn:not(.is-active)", "text"), ("tab bar glyph", ".tab-btn:not(.is-active) svg", "glyph"),
+]
+NIGHT_MORE = [
     ("nav row text", ".nav-row", "text"), ("nav row chevron", ".nav-row .chev svg", "glyph"), ("nav row glyph", ".nav-row > svg", "glyph"),
+    ("tab bar active text", ".tab-btn.is-active", "text"), ("tab bar active glyph", ".tab-btn.is-active svg", "glyph"),
 ]
 NIGHT_TIMELINE = [
     ("chip on", '.chip[aria-pressed="true"]', "text"), ("chip on border", '.chip[aria-pressed="true"]', "border"),
     ("chip off", '.chip[aria-pressed="false"]', "text"), ("chip off border", '.chip[aria-pressed="false"]', "border"),
     ("chip dot", ".chip .dot", "fill"), ("day heading", ".day > h2", "text"), ("Today row label", ".total dt", "text"), ("Today row value", ".total dd", "text"),
     ("row title", ".list .row strong", "text"), ("row line", ".list .row .sub", "text"), ("row time", ".list .row time", "text"), ("row glyph", ".list .row .ico", "glyph"), ("row icon block", ".list .row:not(.t-plain) .ico .plate", "block"),  # care blocks only: the neutral block is 1.37:1 by design (DESIGN.md Color rule 5); its line is measured as a glyph
-    ("empty day line", ".day .card > p.sub", "text"), ("earlier-day link", ".textlink", "text"), ("title bar button", ".bar .back", "text"), ("title bar button border", ".bar .back", "border"),
+    ("empty day line", ".day .card > p.sub", "text"), ("earlier-day link", ".textlink", "text"), ("title bar button glyph", ".bar .back svg", "glyph"), ("title bar button border", ".bar .back", "border"),
 ]
 NIGHT_CHARTS = [("chart head", ".charts-page .card h2", "text"), ("chart line", ".charts-page .card .sub", "text"), ("chart numbers toggle", ".charts-page summary", "text")]
 
@@ -1091,7 +1146,7 @@ NIGHT_CHARTS = [("chart head", ".charts-page .card h2", "text"), ("chart line", 
 def audit_night_contrast_new_parts(browser, base):
     """Failure case: a part of the new look that is dark on dark at night (the earlier check covered the log buttons only). Text needs 4.5:1, glyphs and control borders 3:1."""
     at = datetime.fromisoformat("2026-11-10T12:00:00-06:00")
-    for screen, tab, parts, running in (("Home", "home", NIGHT_HOME, True), ("Timeline", "log", NIGHT_TIMELINE, False), ("Charts", "charts", NIGHT_CHARTS, False)):
+    for screen, tab, parts, running in (("Home", "home", NIGHT_HOME, True), ("More", "more", NIGHT_MORE, False), ("Timeline", "log", NIGHT_TIMELINE, False), ("Charts", "charts", NIGHT_CHARTS, False)):
         page = open_app(browser, base, 390, 844, at, theme="on")
         page.set_default_timeout(5000)
         if running:
@@ -1389,9 +1444,8 @@ def main():
             restricted["permissions"]["resources"]["children"]["change"]=False
             permission_page.reload()
             check("adult without child-change access has no portrait upload",permission_page.locator('[data-fid="portrait"]').count()==0)
-            permission_page.locator('[data-act="open-more"]').click()
-            permission_page.locator("[data-sheet]").wait_for()
-            check("with no link settings, More shows no care-hours row and no Health sharing", permission_page.locator('[data-act="open-care"]').count()==0 and not any(text in permission_page.locator("[data-sheet]").inner_text() for text in ("Health sharing", "Confirm your care hours")))
+            navigate(permission_page, "more")
+            check("with no link settings, More shows no care-hours row and no Health sharing", permission_page.locator('[data-act="open-care"]').count()==0 and not any(text in permission_page.locator(".wrap").inner_text() for text in ("Health sharing", "Confirm your care hours")))
             permission_page.close()
 
             data_page = browser.new_page()
@@ -1468,6 +1522,7 @@ def main():
             audit_look_spacing(browser, base)
             audit_forms_look(browser, base)
             audit_more_look(browser, base)
+            audit_bottom_nav_bar(browser, base)
             audit_empty_and_photos_look(browser, base)
             audit_photos_heading(browser, base)
             audit_design_review_r2(browser, base)

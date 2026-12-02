@@ -219,9 +219,11 @@ globalThis.LittleDaysReports = (() => {
         longestSleep: permissions.sleep !== false ? metricMax(currentDays, 'longestSleep') : null,
         feeds: feedAvg,
         bottleMl: permissions.feedings !== false ? metricAvg(currentDays, 'bottleMl') : null,
+        breastBottleMl: permissions.feedings !== false ? metricAvg(currentDays, 'breastBottleMl') : null,
+        formulaMl: permissions.feedings !== false ? metricAvg(currentDays, 'formulaMl') : null,
         wet: wetAvg,
         dirty: dirtyAvg,
-        diapers: permissions.changes !== false ? mean(currentDays.filter(d => d.wet !== null || d.dirty !== null).map(d => (d.wet || 0) + (d.dirty || 0))) : null,
+        diapers: permissions.changes !== false ? metricAvg(currentDays, 'diaperCount') : null,
       },
       deltas: {
         sleepMin: hasPrior && permissions.sleep !== false ? deltaOf(sleepAvg, metricAvg(priorDays, 'sleepMin'), Math.round) : null,
@@ -270,6 +272,9 @@ globalThis.LittleDaysReports = (() => {
     const totalFeeds = days.reduce((sum, d) => sum + (d.feedCount || 0), 0);
     const totalBreast = days.reduce((sum, d) => sum + (d.breastCount || 0), 0);
     const totalBottle = days.reduce((sum, d) => sum + (d.bottleCount || 0), 0);
+    const totalBreastBottle = days.reduce((sum, d) => sum + (d.breastBottleCount || 0), 0);
+    const totalFormula = days.reduce((sum, d) => sum + (d.formulaCount || 0), 0);
+    const totalOtherBottle = days.reduce((sum, d) => sum + (d.otherBottleCount || 0), 0);
     const ageDays = math().ageDaysOf(birthDate, todayISO);
     return {
       endOffset,
@@ -281,8 +286,13 @@ globalThis.LittleDaysReports = (() => {
       totalFeeds,
       totalBreast,
       totalBottle,
+      totalBreastBottle,
+      totalFormula,
+      totalOtherBottle,
       avgFeeds: metricAvg(days, 'feedCount'),
       avgBottleMl: metricAvg(days, 'bottleMl'),
+      avgBreastBottleMl: metricAvg(days, 'breastBottleMl'),
+      avgFormulaMl: metricAvg(days, 'formulaMl'),
       avgBottlesPerDay: metricAvg(days, 'bottleCount'),
       gaps: feedGaps(entries, firstOffset, endOffset),
       sideBalance: sideBalance(entries, firstOffset, endOffset),
@@ -303,7 +313,12 @@ globalThis.LittleDaysReports = (() => {
       feedCount: permissions.feedings !== false ? d.feedCount : null,
       breastCount: permissions.feedings !== false ? d.breastCount : null,
       bottleCount: permissions.feedings !== false ? d.bottleCount : null,
+      breastBottleCount: permissions.feedings !== false ? d.breastBottleCount : null,
+      formulaCount: permissions.feedings !== false ? d.formulaCount : null,
+      otherBottleCount: permissions.feedings !== false ? d.otherBottleCount : null,
       bottleMl: permissions.feedings !== false ? d.bottleMl : null,
+      breastBottleMl: permissions.feedings !== false ? d.breastBottleMl : null,
+      formulaMl: permissions.feedings !== false ? d.formulaMl : null,
       wet: permissions.changes !== false ? d.wet : null,
       dirty: permissions.changes !== false ? d.dirty : null,
       sleepMin: permissions.sleep !== false ? d.sleepMin : null,

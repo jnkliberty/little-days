@@ -11,7 +11,8 @@ globalThis.LittleDaysTrends = (() => {
     const [y, m, d] = date.split('-').map(Number), next = new Date(Date.UTC(y, m - 1, d + days));
     return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`;
   };
-  const makeDay = offset => ({offset, logged: false, feeds: [], wet: null, dirty: null, bottleMl: null, pumpMl: null, sleep: [], liveSleep: [], sleepParts: [], sleepCount: 0, change: null});
+  const makeDay = offset => ({offset, logged: false, feeds: [], wet: null, dirty: null, diaperCount: null, bottleMl: null, breastBottleMl: null, formulaMl: null, pumpMl: null, sleep: [], liveSleep: [], sleepParts: [], sleepCount: 0, change: null});
+  const knownMl = entry => (entry.unit === undefined || entry.unit === 'ml') && Number.isFinite(entry.ml) && entry.ml > 0;
 
   // A sleep ends at `tEnd` on the wall-clock axis of `t` (the server sends it). `shift` marks the one clock change inside the sleep:
   // `at` is the minute after the change and `minutes` is how far the real minutes differ from the wall-clock minutes (-60 when the clock
@@ -61,16 +62,21 @@ globalThis.LittleDaysTrends = (() => {
     if (entry.type === 'feed' || entry.type === 'bottle') {
       addFeed(entry, index, feedSessions);
       if (entry.type === 'bottle' && day && !entry.live) {
-        day.bottleMl ??= 0;
-        if (Number.isFinite(entry.ml) && entry.ml > 0) day.bottleMl += entry.ml;
+        if (knownMl(entry)) {
+          day.bottleMl = (day.bottleMl ?? 0) + entry.ml;
+          if (entry.milk === 'breast') day.breastBottleMl = (day.breastBottleMl ?? 0) + entry.ml;
+          else if (entry.milk === 'formula') day.formulaMl = (day.formulaMl ?? 0) + entry.ml;
+        } else day.hasUnknownBottle = true;
       }
     } else if (entry.type === 'diaper' && day) {
       day.wet ??= 0;
       day.dirty ??= 0;
+      day.diaperCount ??= 0;
+      day.diaperCount++;
       if (entry.kind === 'W' || entry.kind === 'B') day.wet++;
       if (entry.kind === 'D' || entry.kind === 'B') day.dirty++;
-    } else if (entry.type === 'pump' && day && Number.isFinite(entry.ml) && entry.ml > 0) {
-      day.pumpMl += entry.ml;
+    } else if (entry.type === 'pump' && day && knownMl(entry)) {
+      day.pumpMl = (day.pumpMl ?? 0) + entry.ml;
     } else if (entry.type === 'sleep' && Number.isFinite(entry.dur) && entry.dur > 0) addSleep(entry, byOffset);
   }
 
@@ -115,11 +121,28 @@ globalThis.LittleDaysTrends = (() => {
     return {values: days.map(day => day[key]), loggedDays, average: loggedDays ? recorded.reduce((sum, day) => sum + day[key], 0) / loggedDays : null};
   }
 
+  function bottleSessionMilk(bottles) {
+    let breast = 0, formula = 0, breastMl = 0, formulaMl = 0;
+    for (const entry of bottles) {
+      if (entry.milk === 'breast') { breast++; if (knownMl(entry)) breastMl += entry.ml; }
+      else if (entry.milk === 'formula') { formula++; if (knownMl(entry)) formulaMl += entry.ml; }
+    }
+    if (breast && !formula) return 'breast';
+    if (formula && !breast) return 'formula';
+    if (breast && formula) return breastMl > formulaMl ? 'breast' : 'formula';
+    return null;
+  }
+
   function addSession(segments, byOffset) {
     segments.sort((a, b) => a.t - b.t);
     const breast = segments.filter(entry => entry.type === 'feed');
+    const bottles = segments.filter(entry => entry.type === 'bottle');
     const marker = {t: segments[0].t, L: breast.length ? breast.map(entry => entry.side || '').join('') : 'B', kind: breast.length ? 'breast' : 'bottle'};
-    const ml = segments.filter(entry => entry.type === 'bottle' && Number.isFinite(entry.ml) && entry.ml > 0).reduce((sum, entry) => sum + entry.ml, 0);
+    if (!breast.length) {
+      const milk = bottleSessionMilk(bottles);
+      if (milk) marker.milk = milk;
+    }
+    const ml = bottles.filter(knownMl).reduce((sum, entry) => sum + entry.ml, 0);
     if (ml) marker.ml = ml;
     if (segments.some(entry => entry.live)) marker.live = true;
     // A bottle's time never becomes breast time, even in a shared session.
@@ -154,7 +177,14 @@ globalThis.LittleDaysTrends = (() => {
       day.feedCount = starts.length || null;
       day.breastCount = starts.length ? starts.filter(feed => feed.kind === 'breast').length : null;
       day.bottleCount = starts.length ? starts.filter(feed => feed.kind === 'bottle').length : null;
-      if (starts.length) day.bottleMl ??= 0;
+      day.breastBottleCount = starts.length ? starts.filter(feed => feed.kind === 'bottle' && feed.milk === 'breast').length : null;
+      day.formulaCount = starts.length ? starts.filter(feed => feed.kind === 'bottle' && feed.milk === 'formula').length : null;
+      day.otherBottleCount = starts.length ? starts.filter(feed => feed.kind === 'bottle' && !feed.milk).length : null;
+      if (starts.length && !day.hasUnknownBottle) {
+        day.bottleMl ??= 0;
+        day.breastBottleMl ??= 0;
+        day.formulaMl ??= 0;
+      }
       mergeSleep(day);
     }
     return days;
@@ -212,7 +242,7 @@ globalThis.LittleDaysTrends = (() => {
       metrics: {
         feeds: series('feedCount'), wet: series('wet'), dirty: series('dirty'),
         sleepMin: series('sleepMin'), nightMin: series('nightMin'), napMin: series('napMin'),
-        longestSleep: series('longestSleep'), bottleMl: series('bottleMl'), pumpMl: series('pumpMl'),
+        longestSleep: series('longestSleep'), bottleMl: series('bottleMl'), breastBottleMl: series('breastBottleMl'), formulaMl: series('formulaMl'), pumpMl: series('pumpMl'),
       },
     };
   }

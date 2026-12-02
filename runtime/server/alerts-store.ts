@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { normalizeStoredPushEndpoint } from './push.ts';
 import type { AlertDelivery, AlertDue, AlertType, PushSubscriptionRecord } from './store.ts';
 
 function parseJson(value: string): unknown {
@@ -99,11 +100,17 @@ export function createAlertStore(db: DatabaseSync) {
       db.exec('BEGIN IMMEDIATE');
       try {
         db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(input.nowMs);
-        const existing = db.prepare('SELECT session_id_hash FROM push_subscriptions WHERE endpoint = ?')
-          .get(input.endpoint) as { session_id_hash: string } | undefined;
-        if (existing && existing.session_id_hash !== input.sessionIdHash) {
+        const canonical = normalizeStoredPushEndpoint(input.endpoint) || input.endpoint;
+        const rows = db.prepare('SELECT endpoint, session_id_hash FROM push_subscriptions').all() as { endpoint: string; session_id_hash: string }[];
+        const matches = rows.filter(row => row.endpoint === input.endpoint || (normalizeStoredPushEndpoint(row.endpoint) || row.endpoint) === canonical);
+        if (matches.some(row => row.session_id_hash !== input.sessionIdHash)) {
           db.exec('COMMIT');
           return { conflict: true };
+        }
+        for (const row of matches) {
+          if (row.endpoint !== input.endpoint) {
+            db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(row.endpoint);
+          }
         }
         db.prepare(`INSERT INTO push_subscriptions (endpoint, p256dh, auth, session_id_hash, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?)
@@ -117,7 +124,15 @@ export function createAlertStore(db: DatabaseSync) {
       }
     },
     deletePushSubscriptionForSession(endpoint: string, sessionIdHash: string): number {
-      return Number(db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND session_id_hash = ?').run(endpoint, sessionIdHash).changes);
+      const canonical = normalizeStoredPushEndpoint(endpoint) || endpoint;
+      let removed = Number(db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND session_id_hash = ?').run(endpoint, sessionIdHash).changes);
+      const mine = db.prepare('SELECT endpoint FROM push_subscriptions WHERE session_id_hash = ?').all(sessionIdHash) as { endpoint: string }[];
+      for (const row of mine) {
+        if ((normalizeStoredPushEndpoint(row.endpoint) || row.endpoint) === canonical) {
+          removed += Number(db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND session_id_hash = ?').run(row.endpoint, sessionIdHash).changes);
+        }
+      }
+      return removed;
     },
     deleteExactPushSubscription(endpoint: string, sessionIdHash: string, updatedAt: number): number {
       return Number(db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND session_id_hash = ? AND updated_at = ?')

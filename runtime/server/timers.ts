@@ -29,6 +29,7 @@ const RESEND_AFTER = 30_000;
 const START_EXPIRY = 10 * 60_000;
 const TAKEOVER_AFTER = 60_000;
 const START_EXPIRED = 'The timer did not start. Start it again.';
+const START_AMBIGUOUS = 'More than one matching timer is already running in Baby Buddy. Check the running timers before starting another.';
 
 function object(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -214,6 +215,10 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
 
   function operationResult(op: Operation) {
     const extra: Record<string, unknown> = {};
+    if (op.state === 'saved' && object(op.metadata)?.nextTimerFailed === true) {
+      extra.nextTimerFailed = true;
+      if (object(op.metadata)?.nextTimerAmbiguous === true) extra.nextTimerAmbiguous = true;
+    }
     if (op.state === 'failed') {
       extra.error = object(op.metadata)?.error ?? 'The timer was not saved. Keep the timer open and try again.';
       // A sleep that a saved sleep crossed during Undo keeps the names of those sleeps.
@@ -328,8 +333,8 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
   function expireStep(op: Operation, owner: number, fresh: TimerRow[]): StartStep {
     const found = startMatches(fresh, op, owner);
     if (found.length === 1) return { created: found[0] };
-    if (found.length > 1) return { result: operationResult(op) };
-    store.updateUnresolvedOperationMetadata(op.id, { ...object(op.metadata), error: START_EXPIRED });
+    const error = found.length > 1 ? START_AMBIGUOUS : START_EXPIRED;
+    store.updateUnresolvedOperationMetadata(op.id, { ...object(op.metadata), error });
     store.finishOperation(op.id, 'failed');
     return { result: operationResult(store.getOperation(op.id)!) };
   }
@@ -341,9 +346,9 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     const rows = list ?? await listTimers(session);
     const found = startMatches(rows, op, owner);
     if (found.length === 1) return { created: found[0] };
-    if (found.length > 1) return { result: operationResult(op) };
     const age = now() - op.createdAt;
     if (age > START_EXPIRY) return expireStep(op, owner, list ? await listTimers(session) : rows);
+    if (found.length > 1) return { result: operationResult(op) };
     if (age > RESEND_AFTER && !list) return createStep(session, op);
     return { result: operationResult(op) };
   }
@@ -388,8 +393,22 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     return adopted;
   }
 
-  async function startInternal(session: Session, input: Input, { switching = false, startAt, sessionId }: { switching?: boolean; startAt?: string; sessionId?: string } = {}) {
+  const kindQueues = new Map<string, Promise<unknown>>();
+  function serializeKind<T>(kind: string, task: () => Promise<T>): Promise<T> {
+    const prev = kindQueues.get(kind) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(task);
+    const tracked = next.then(() => {}, () => {});
+    kindQueues.set(kind, tracked);
+    tracked.finally(() => { if (kindQueues.get(kind) === tracked) kindQueues.delete(kind); });
+    return next;
+  }
+
+  async function startInternal(session: Session, input: Input, opts: { switching?: boolean; startAt?: string; sessionId?: string } = {}) {
     const normalized = normalizedStart(input);
+    return serializeKind(normalized.metadata.kind, () => startInternalSerialized(session, input, normalized, opts));
+  }
+
+  async function startInternalSerialized(session: Session, input: Input, normalized: ReturnType<typeof normalizedStart>, { switching = false, startAt, sessionId }: { switching?: boolean; startAt?: string; sessionId?: string } = {}) {
     if (sessionId) normalized.metadata.sessionId = sessionId;
     const child = childId(store);
     const started = startAt ?? new Date(now()).toISOString();
@@ -399,6 +418,10 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     if (prior) {
       if (prior.state === 'saved') return { status: 'saved', operationId: prior.id, timerId: prior.babyBuddyId };
       return persistTimer(session, prior, normalized.metadata);
+    }
+    if (input.pauseId) {
+      const paused = pausedSleep();
+      if (!paused || paused.id !== input.pauseId) throw new HttpError(409, 'This nap is no longer paused. Refresh its status.');
     }
     let live = await listTimers(session);
     if (await settleOldStarts(session, normalized.metadata.kind, live)) live = await listTimers(session);
@@ -465,13 +488,17 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     const intent = {action: 'end-paused', pauseId, confirmOther: input.confirmOther === true};
     const prior = ensureOperation(id, session.adult, intent);
     if (prior) return operation(session, prior.id);
-    const paused = pausedSleep();
-    if (!paused || paused.id !== pauseId) throw new HttpError(409, 'This nap is no longer paused. Refresh its status.');
-    if (paused.by !== session.adult && input.confirmOther !== true) throw new HttpError(409, 'Confirm that you want to end the other adult’s nap.');
-    if (!hasDeletePermission(session)) throw new HttpError(403, 'Timer stopping is unavailable for this account.');
-    store.beginOperation({id, adult: session.adult, resource: 'timers', intent, requestBody: {}, metadata: {action: 'end-paused', pauseId}});
-    store.completeTimerOperation(id, undefined, pauseId);
-    return operationResult(store.getOperation(id)!);
+    return serializeKind('sleep', async () => {
+      const repeated = ensureOperation(id, session.adult, intent);
+      if (repeated) return operation(session, repeated.id);
+      const paused = pausedSleep();
+      if (!paused || paused.id !== pauseId) throw new HttpError(409, 'This nap is no longer paused. Refresh its status.');
+      if (paused.by !== session.adult && input.confirmOther !== true) throw new HttpError(409, 'Confirm that you want to end the other adult’s nap.');
+      if (!hasDeletePermission(session)) throw new HttpError(403, 'Timer stopping is unavailable for this account.');
+      store.beginOperation({id, adult: session.adult, resource: 'timers', intent, requestBody: {}, metadata: {action: 'end-paused', pauseId}});
+      store.completeTimerOperation(id, undefined, pauseId);
+      return operationResult(store.getOperation(id)!);
+    });
   }
 
   async function discard(session: Session, timerIdValue: unknown, input: StopInput) {
@@ -485,7 +512,7 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     if ((userId(timer.user) !== getUserId(session) || metadata.adult !== session.adult) && input.confirmOther !== true) throw new HttpError(409, 'Confirm that you want to discard the other adult’s timer.');
     if (!hasDeletePermission(session)) throw new HttpError(403, 'Timer stopping is unavailable for this account.');
     reconcileRejectedStops(timerId);
-    if (store.pendingOperations().some(op => op.resource === 'timers' && object(op.metadata)?.timerId === timerId && object(op.metadata)?.action !== 'auto-stop')) throw new HttpError(409, 'This timer is already being stopped. Refresh its status.');
+    if (store.hasTimerStop(timerId) || store.pendingOperations().some(op => op.resource === 'timers' && object(op.metadata)?.timerId === timerId && object(op.metadata)?.action !== 'auto-stop')) throw new HttpError(409, 'This timer is already being stopped. Refresh its status.');
     const {operation: op} = store.beginOperation({id, adult: session.adult, resource: 'timers', intent, requestBody: {}, metadata: {action: 'discard', timerId}});
     return advanceDiscard(session, op);
   }
@@ -608,6 +635,7 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     getTimer(await listTimers(session), timerId);
     if (!metaFor(timerId)) throw new HttpError(404, 'Timer not found.');
     requireNoPendingTimer(timerId);
+    if (store.hasTimerStop(timerId)) throw new HttpError(400, 'This timer is stopping. Edit the saved entry instead.');
     const { operation } = store.beginOperation({ id: operationId, adult: session.adult, resource: 'timers', intent, requestBody: { timerId, start }, metadata: { action: 'change-start' } });
     return applyStart(session, operation);
   }
@@ -744,7 +772,7 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     if (nextSide && nextSide === timerMeta.value.side) throw new HttpError(400, 'The side changed on another phone. Check the side and switch again.');
     const normalized = normalizeStop(session, timerId, input, kind, timerMeta.value, start, nextSide);
     reconcileRejectedStops(timerId);
-    if (stopInProgress(timerId)) throw new HttpError(409, 'This timer is already being stopped. Refresh its status.');
+    if (store.hasTimerStop(timerId) || stopInProgress(timerId)) throw new HttpError(409, 'This timer is already being stopped. Refresh its status.');
     const { operation } = store.beginOperation({
       id: normalized.operationId, adult: session.adult, resource: 'timers', intent: normalized.intent,
       requestBody: normalized.event, metadata: normalized.metadata,
@@ -762,19 +790,23 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     return stopInternal(session, id, {...input, pause: false, automatic: false}, side);
   }
 
-  async function completeSwitch(session: Session, op: Operation, eventEnd: string, nextSide: FeedSide, timerOpId: string) {
+  async function completeSwitch(session: Session, op: Operation, eventEnd: string, nextSide: FeedSide, timerOpId: string): Promise<{ state: 'saved' | 'pending' | 'failed'; ambiguous?: boolean }> {
     const event = object(op.requestBody);
     const note = event?.note as string | undefined;
     const sessionId = String(event?.sid ?? `timer:${object(op.metadata)?.timerId}`);
     const parentIntent = { action: 'start', metadata: { kind: 'feed', side: nextSide, sessionId, note }, switching: true };
-    const prior = ensureOperation(timerOpId, session.adult, parentIntent);
-    if (prior) {
-      const result = await persistTimer(session, prior, { kind: 'feed', side: nextSide, sessionId, note });
-      return result.status === 'saved';
+    try {
+      const prior = ensureOperation(timerOpId, session.adult, parentIntent);
+      const result = prior
+        ? await persistTimer(session, prior, { kind: 'feed', side: nextSide, sessionId, note })
+        : await startInternal(session, { operationId: timerOpId, kind: 'feed', side: nextSide, note }, { switching: true, startAt: eventEnd, sessionId });
+      if (result.status === 'saved') return { state: 'saved' };
+      if (result.status === 'failed' || result.status === 'cancelled') return { state: 'failed', ambiguous: result.error === START_AMBIGUOUS };
+      return { state: 'pending' };
+    } catch (error) {
+      if (error instanceof HttpError && error.status >= 400 && error.status < 500) return { state: 'failed' };
+      return { state: 'pending' };
     }
-    const startInput: Input = { operationId: timerOpId, kind: 'feed', side: nextSide, note };
-    const result = await startInternal(session, startInput, { switching: true, startAt: eventEnd, sessionId });
-    return result.status === 'saved';
   }
 
   async function deleteTimer(session: Session, timerId: string): Promise<boolean> {
@@ -818,6 +850,16 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
       if (op.state === 'pending') store.finishOperation(op.id, 'finishing');
       return operationResult(store.getOperation(op.id)!);
     }
+    if (result.status === 'failed') {
+      const current = store.getOperation(op.id);
+      if (result.code === 'sleep_overlap' && current) {
+        store.updateUnresolvedOperationMetadata(op.id, { ...object(current.metadata), overlap: { error: result.error, code: result.code, conflicts: result.conflicts } });
+      }
+      reconcileRejectedStops(metadata.timerId);
+      const latestState = store.getOperation(op.id)?.state;
+      if (latestState === 'pending' || latestState === 'finishing') store.finishOperation(op.id, 'failed');
+      return operationResult(store.getOperation(op.id)!);
+    }
     if (result.status !== 'saved') {
       if (op.state === 'pending') store.finishOperation(op.id, 'finishing');
       return operationResult(store.getOperation(op.id)!);
@@ -829,7 +871,18 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     }
     if (!(await deleteTimer(session, metadata.timerId))) return operationResult(current);
     if (metadata.nextSide === 'L' || metadata.nextSide === 'R' || metadata.nextSide === 'bottle') {
-      if (typeof metadata.nextTimerOperationId !== 'string' || !(await completeSwitch(session, current, event.end, metadata.nextSide, metadata.nextTimerOperationId))) return operationResult(current);
+      if (typeof metadata.nextTimerOperationId !== 'string') {
+        store.updateUnresolvedOperationMetadata(op.id, { ...object(current.metadata), nextTimerFailed: true });
+        store.completeTimerOperation(op.id, metadata.pause);
+        return operationResult(store.getOperation(op.id)!);
+      }
+      const switched = await completeSwitch(session, current, event.end, metadata.nextSide, metadata.nextTimerOperationId);
+      if (switched.state === 'pending') return operationResult(current);
+      if (switched.state === 'failed') {
+        store.updateUnresolvedOperationMetadata(op.id, { ...object(current.metadata), nextTimerFailed: true, ...(switched.ambiguous ? { nextTimerAmbiguous: true } : {}) });
+        store.completeTimerOperation(op.id, metadata.pause);
+        return operationResult(store.getOperation(op.id)!);
+      }
     }
     store.completeTimerOperation(op.id, metadata.pause);
     return operationResult(store.getOperation(op.id)!);

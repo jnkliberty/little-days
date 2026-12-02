@@ -5,6 +5,7 @@ import {
   buildVapidHeader,
   encryptPushPayload,
   ensureVapidKeys,
+  normalizeStoredPushEndpoint,
   sendWebPush,
   validPushContact,
   validPushEndpoint,
@@ -184,4 +185,15 @@ test('sendWebPush sets required headers, refuses redirects, and classifies provi
     assert.equal((await call(503)).outcome, 'retry');
     assert.equal((await call(0, new Error('network down'))).outcome, 'retry');
   } finally { store.close(); }
+});
+
+test('validPushEndpoint canonicalizes host/default-port and rejects fragments, empty hash, and control characters', () => {
+  assert.equal(validPushEndpoint('https://WEB.PUSH.APPLE.COM/tok'), 'https://web.push.apple.com/tok');
+  assert.equal(validPushEndpoint('https://web.push.apple.com:443/tok'), 'https://web.push.apple.com/tok');
+  assert.equal(validPushEndpoint('https://web.push.apple.com/tok#frag'), null);
+  assert.equal(validPushEndpoint('https://web.push.apple.com/tok#'), null);
+  assert.equal(normalizeStoredPushEndpoint('https://web.push.apple.com/tok#'), 'https://web.push.apple.com/tok');
+  assert.equal(normalizeStoredPushEndpoint('https://web.push.apple.com/tok#frag'), null);
+  assert.equal(validPushEndpoint('https://web.push.apple.com/tok\n'), null);
+  assert.equal(validPushEndpoint('https://web.push.apple.com/\ttok'), null);
 });

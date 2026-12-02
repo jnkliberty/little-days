@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { eventTimestamp, localDate, localMidnight, mapBabyBuddyRecord, relativeMinutes } from '../server/mapping.ts';
-import { setZone, zoneFromEnv } from '../server/zone.ts';
+import { getZone, setZone, zoneFromEnv } from '../server/zone.ts';
 import '../web/trends.js';
 
 // America/Chicago changes its clock on 2026-03-08 (a 23-hour day) and 2026-11-01 (a 25-hour day).
@@ -164,4 +164,30 @@ test('the start of each day, as a query bound, is local midnight on both clock-c
   assert.equal(localMidnight('2026-03-09'), '2026-03-09T05:00:00.000Z');
   assert.equal(localMidnight('2026-11-01'), '2026-11-01T05:00:00.000Z');
   assert.equal(localMidnight('2026-11-02'), '2026-11-02T06:00:00.000Z');
+});
+
+test('localMidnight does not step back to the previous local day in midnight-DST spring-forward zones', () => {
+  const previous = getZone();
+  try {
+    setZone('America/Santiago');
+    const santiago = localMidnight('2026-09-06');
+    assert.equal(localDate(new Date(santiago)), '2026-09-06');
+    assert.equal(santiago, '2026-09-06T04:00:00.000Z');
+
+    setZone('America/Havana');
+    const havana = localMidnight('2026-03-08');
+    assert.equal(localDate(new Date(havana)), '2026-03-08');
+    assert.equal(havana, '2026-03-08T05:00:00.000Z');
+
+    // Skipped spring-forward 02:30 resolves to 03:00 in both western (Chicago) and eastern (Berlin) zones
+    setZone('America/Chicago');
+    assert.equal(eventTimestamp({ type: 'diaper', t: 2 * 60 + 30 }, new Date('2026-03-08T20:00:00Z')), '2026-03-08T08:00:00.000Z');
+    // Near year 0100 in western zone (crosses into 2-digit year 0099) must resolve promptly without hanging
+    const early = localMidnight('0100-01-01');
+    assert.ok(early.startsWith('0100-01-01T'));
+    setZone('Europe/Berlin');
+    assert.equal(eventTimestamp({ type: 'diaper', t: 2 * 60 + 30 }, new Date('2026-03-29T20:00:00Z')), '2026-03-29T01:00:00.000Z');
+  } finally {
+    setZone(previous);
+  }
 });

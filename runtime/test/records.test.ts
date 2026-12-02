@@ -72,7 +72,7 @@ function splitFixture() {
     catch (error: any) { code = error.status || 500; body = { error: error.message }; }
     return { code, body };
   }
-  return { store, rows, writes, lists, fault, clock, apply, call,
+  return { store, rows, writes, lists, fault, clock, apply, call, sessions, records,
     state: () => records.state(session),
     split: (id: string, split = splitTimes, target = 'sleep:42') => call('POST', `/api/events/${encodeURIComponent(target)}/split`, { operationId: id, split }),
     recover: (id: string) => { records = fresh(); return records.operation(session, id); },
@@ -873,6 +873,7 @@ test('ambiguous edit and delete replays verify upstream state without repeating 
 test('editing a note with photo removal clears the Baby Buddy image', async () => {
   const store = openStore(':memory:'); grantAll(store);
   store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  store.putEventMetadata({ resource: 'notes', babyBuddyId: '42', adult: session.adult, metadata: { appType: 'note', childId: 7, photoOperationId: 'photo-op-42', photoName: 'photo.jpg' } });
   let row: Record<string, unknown> = { id: 42, child: 7, time: '2026-10-25T16:00:00Z', note: 'First day', image: '/media/photo.jpg' };
   let patchBody: Record<string, unknown> | undefined;
   const sessions = { request: async (_sid: string, request: { resource: string; method: string; id?: string | number; body?: Record<string, unknown> }) => {
@@ -1348,5 +1349,278 @@ test('recovery lists a window and finds the new row, whether the baseline is a w
     assert.equal(calls.length, 1);
     assert.equal(calls[0].query.date_min, '2026-10-25T15:59:00.000Z');
     assert.equal(posts, 1);
+  } finally { store.close(); }
+});
+
+test('non-owner cannot remove a photo or claim photo ownership via PATCH, and owner text edits keep photo metadata', async () => {
+  const store = openStore(':memory:'); grantAll(store);
+  store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  const other = { sessionId: 'other-session', csrfToken: 'other-csrf', adult: 'Caregiver' };
+  store.createSession({ sessionId: other.sessionId, csrfToken: other.csrfToken, babyBuddyUserId: 2, babyBuddyUsername: 'caregiver', adult: other.adult, babyBuddySessionId: 'bb-other', expiresAt: Date.now() + 60_000 });
+  store.putSetting('user:2', 'permissions', ['core.view_note', 'core.change_note']);
+  store.putEventMetadata({ resource: 'notes', babyBuddyId: '42', adult: session.adult, metadata: { appType: 'note', childId: 7, photoOperationId: 'photo-op-1', photoName: 'park.jpg' } });
+  let row: Record<string, unknown> = { id: 42, child: 7, time: '2026-10-25T16:00:00Z', note: 'First day', image: '/media/photo.jpg' };
+  const sessions = { request: async (_sid: string, request: { resource: string; method: string; body?: Record<string, unknown> }) => {
+    if (request.method === 'GET') return row;
+    if (request.method === 'PATCH') { row = { ...row, ...request.body }; return row; }
+    throw new Error('unexpected upstream request');
+  }};
+  const records = createRecords({ store, sessions, now: () => fixedNow });
+  try {
+    await assert.rejects(
+      records.updateEvent(other, 'notes:42', { operationId: testId(970), event: { type: 'note', text: 'First day', time: '2026-10-25T16:00:00Z', removePhoto: true } }),
+      (error: unknown) => error instanceof HttpError && error.status === 403,
+    );
+    await assert.rejects(
+      records.updateEvent(other, 'notes:42', { operationId: testId(971), event: { type: 'note', text: 'Hijacked', time: '2026-10-25T16:00:00Z', by: other.adult } }),
+      (error: unknown) => error instanceof HttpError && error.status === 403,
+    );
+    assert.equal(row.image, '/media/photo.jpg');
+    assert.equal(store.getEventMetadata('notes', '42')?.adult, session.adult);
+    const edited = await records.updateEvent(session, 'notes:42', { operationId: testId(972), event: { type: 'note', text: 'Edited text', time: '2026-10-25T16:00:00Z' } });
+    assert.equal(edited.status, 'saved');
+    const savedMeta = store.getEventMetadata('notes', '42');
+    assert.equal(savedMeta?.adult, session.adult);
+    assert.equal((savedMeta?.metadata as Record<string, unknown>).photoOperationId, 'photo-op-1');
+    assert.equal((savedMeta?.metadata as Record<string, unknown>).photoName, 'park.jpg');
+  } finally { store.close(); }
+});
+
+test('editing a doctor visit note or recovering an appointment requires children:view even if payload drops visit type', async () => {
+  const store = openStore(':memory:');
+  store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  const restricted = { sessionId: 'restricted-sess', csrfToken: 'restricted-csrf', adult: 'Helper' };
+  store.createSession({ sessionId: restricted.sessionId, csrfToken: restricted.csrfToken, babyBuddyUserId: 3, babyBuddyUsername: 'helper', adult: restricted.adult, babyBuddySessionId: 'bb-3', expiresAt: Date.now() + 60_000 });
+  store.putSetting('user:3', 'permissions', ['core.view_note', 'core.change_note', 'core.delete_note']);
+  store.putEventMetadata({ resource: 'notes', babyBuddyId: '55', adult: session.adult, metadata: { appType: 'visit', childId: 7, provider: 'Dr. Rivera' } });
+  store.putAppEvent({ id: 'appt-1', adult: session.adult, kind: 'appointment', occurredAt: '2026-10-28T16:00:00.000Z', details: { childId: 7, entry: { id: 'app:appt-1', type: 'note', what: 'appointment', title: '2-month checkup' } } });
+  const beforeEntry = { id: 'app:appt-1', type: 'note', what: 'appointment', title: '2-month checkup' };
+  store.beginOperation({ id: testId(974), adult: restricted.adult, resource: 'delete-app-event', intent: { action: 'delete', target: 'app:appt-1' }, requestBody: { id: 'app:appt-1', childId: 7, before: beforeEntry }, metadata: {} });
+  let upstreamCalled = 0;
+  const sessions = { request: async () => { upstreamCalled++; return { id: 55, child: 7, note: 'Visit', time: '2026-10-25T16:00:00Z' }; } };
+  const records = createRecords({ store, sessions, now: () => fixedNow });
+  try {
+    await assert.rejects(
+      records.updateEvent(restricted, 'notes:55', { operationId: testId(973), event: { type: 'note', text: 'Plain note', time: '2026-10-25T16:00:00Z' } }),
+      (error: unknown) => error instanceof HttpError && error.status === 403,
+    );
+    assert.equal(upstreamCalled, 0);
+    await assert.rejects(
+      records.operation(restricted, testId(974)),
+      (error: unknown) => error instanceof HttpError && error.status === 403,
+    );
+    assert.ok(store.getAppEvent('appt-1'), 'appointment must remain after denied recovery');
+  } finally { store.close(); }
+});
+
+test('overlap-fallback feeding computes duration and timestamps from validated write, strips extra fields, and recovers local failures', async () => {
+  const store = openStore(':memory:'); grantAll(store);
+  store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  store.putSetting('app', 'unitContract', { verified: true, volume: 'ml', temperature: 'C', weight: 'kg', length: 'cm' });
+  const existingFeed = { id: 10, child: 7, start: '2026-10-25T15:00:00.000Z', end: '2026-10-25T15:30:00.000Z', type: 'breast milk', method: 'left breast', amount: null, notes: '' };
+  const sessions = { request: async (_sid: string, request: any) => {
+    if (request.method === 'GET' && request.resource === 'feedings') return [existingFeed];
+    if (request.method === 'POST' && request.resource === 'feedings') {
+      throw Object.assign(new HttpError(400, 'Overlaps'), { code: 'period_intersection' });
+    }
+    return [];
+  }};
+  const records = createRecords({ store, sessions, now: () => fixedNow });
+  try {
+    const opId = testId(975);
+    const res = await records.createEvent(session, {
+      operationId: opId,
+      event: { type: 'feed', side: 'R', start: '2026-10-25T15:10:00.000Z', end: '2026-10-25T15:25:00.000Z', injectedField: 'evil' },
+    });
+    assert.equal(res.status, 'saved');
+    const saved = store.getAppEvent(opId);
+    assert.ok(saved);
+    const entry = (saved.details as Record<string, any>).entry;
+    assert.equal(entry.dur, 15);
+    assert.equal(entry.startISO, '2026-10-25T15:10:00.000Z');
+    assert.equal(entry.endISO, '2026-10-25T15:25:00.000Z');
+    assert.equal(entry.injectedField, undefined);
+
+    // String t must not throw uncaught 400 leaving op pending
+    const opId2 = testId(976);
+    const res2 = await records.createEvent(session, {
+      operationId: opId2,
+      event: { type: 'bottle', milk: 'breast', ml: 60, t: '550', dur: 10 },
+    });
+    assert.equal(res2.status, 'saved');
+    const saved2 = store.getAppEvent(opId2);
+    assert.equal((saved2?.details as Record<string, any>).entry.dur, 10);
+  } finally { store.close(); }
+});
+
+test('H12: concurrent poll during splitEvent waits instead of restoring the sleep and throwing 502', async () => {
+  const f = splitFixture(), id = testId(980);
+  let releasePost!: () => void;
+  const origReq = f.sessions.request;
+  f.sessions.request = async (sid: string, input: any) => {
+    if (input.method === 'POST' && input.resource === 'sleep') {
+      await new Promise<void>(resolve => { releasePost = resolve; });
+    }
+    return origReq(sid, input);
+  };
+  try {
+    const splitting = f.records.splitEvent(session, 'sleep:42', { operationId: id, split: splitTimes });
+    while (!releasePost) await new Promise(resolve => setTimeout(resolve, 5));
+    const polling = f.records.operation(session, id);
+    await new Promise(resolve => setTimeout(resolve, 15));
+    releasePost();
+    const [splitRes, pollRes] = await Promise.all([splitting, polling]);
+    assert.equal(splitRes.status, 'saved');
+    assert.equal(pollRes.status, 'saved');
+    assert.equal(f.rows.size, 2);
+  } finally { f.store.close(); }
+});
+
+test('H14: concurrent growth recovery does not duplicate rows, enforces permissions, and surfaces sleep_overlap 400', async () => {
+  const store = openStore(':memory:'); grantAll(store);
+  store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  store.putSetting('app', 'unitContract', { verified: true, volume: 'ml', temperature: 'C', weight: 'kg', length: 'cm' });
+  let weightPosts = 0, heightPosts = 0;
+  const rows: Record<string, any[]> = { weight: [], height: [], sleep: [] };
+  const sessions = { request: async (_sid: string, req: any) => {
+    if (req.method === 'GET' && !req.id) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return [...(rows[req.resource] || [])];
+    }
+    if (req.method === 'GET' && req.id) {
+      return (rows[req.resource] || []).find(r => String(r.id) === String(req.id));
+    }
+    if (req.method === 'POST') {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      if (req.resource === 'weight') weightPosts++;
+      if (req.resource === 'height') heightPosts++;
+      const created = { id: 100 + weightPosts + heightPosts, ...req.body };
+      (rows[req.resource] ||= []).push(created);
+      return created;
+    }
+    if (req.method === 'PATCH' && req.resource === 'sleep') {
+      throw Object.assign(new HttpError(400, 'Overlaps'), { code: 'period_intersection' });
+    }
+    return [];
+  }};
+  const records = createRecords({ store, sessions, now: () => fixedNow });
+  try {
+    // 1. Concurrent recovery on unattempted multi-write growth op must create each row once
+    const opId = testId(981);
+    const event = { type: 'growth', date: '2026-10-25', kg: 4.5, cm: 55 };
+    const mapped = mapEvent(event, 7, fixedNow, { verified: true, weight: 'kg', length: 'cm' });
+    store.beginOperation({
+      id: opId, adult: session.adult, resource: 'weight+height',
+      intent: { action: 'create-event', type: 'growth', what: null },
+      requestBody: { event, writes: mapped.writes, local: null, by: session.adult },
+      metadata: mapped.writes.map(w => ({ ...w.metadata, childId: 7, baselineIds: [], attempted: false })),
+    });
+    const [r1, r2] = await Promise.all([records.operation(session, opId), records.operation(session, opId)]);
+    assert.equal(r1.status, 'saved');
+    assert.equal(r2.status, 'saved');
+    assert.equal(weightPosts, 1);
+    assert.equal(heightPosts, 1);
+
+    // 2. Sleep overlap during update recovery returns terminal failed with sleep_overlap conflicts on every poll
+    const conflictSleep = { id: 2, child: 7, start: '2026-10-25T13:00:00.000Z', end: '2026-10-25T14:00:00.000Z', nap: true, notes: '' };
+    const targetSleep = { id: 1, child: 7, start: '2026-10-25T14:30:00.000Z', end: '2026-10-25T15:00:00.000Z', nap: true, notes: '' };
+    rows.sleep.push(targetSleep, conflictSleep);
+    const updOp = testId(982);
+    const updEvent = { type: 'sleep', nap: true, start: '2026-10-25T13:30:00.000Z', end: '2026-10-25T15:00:00.000Z' };
+    const updWrite = mapEvent(updEvent, 7, fixedNow, null).writes[0];
+    store.beginOperation({
+      id: updOp, adult: session.adult, resource: 'update:sleep',
+      intent: { action: 'update', target: 'sleep:1' },
+      requestBody: { id: 'sleep:1', event: updEvent, write: updWrite, before: targetSleep, by: session.adult },
+      metadata: { attempted: false },
+    });
+    const updRes = await records.operation(session, updOp);
+    assert.equal(updRes.status, 'failed');
+    assert.equal(updRes.code, 'sleep_overlap');
+    const updResAgain = await records.operation(session, updOp);
+    assert.equal(updResAgain.status, 'failed');
+    assert.equal(updResAgain.code, 'sleep_overlap');
+
+    // 2b. Noncanonical ID with leading zero is rejected
+    await assert.rejects(
+      records.updateEvent(session, 'notes:042', { operationId: testId(984), event: { type: 'note', text: 'x', time: '2026-10-25T16:00:00Z' } }),
+      (err: unknown) => err instanceof HttpError && err.status === 400,
+    );
+
+    // 2c. Partial growth failure returns savedIds so browser drops saved measurements instead of duplicating them
+    const partialEvent = { type: 'growth', date: '2026-10-25', kg: 5.5, cm: 58.2 };
+    const partialSessions = {
+      request: async (_sid: string, req: any) => {
+        if (req.method === 'GET') return { results: [] };
+        if (req.method === 'POST' && req.resource === 'weight') return { id: 501, ...req.body };
+        if (req.method === 'POST' && req.resource === 'height') throw new HttpError(400, 'Invalid height');
+        throw new Error(`unexpected ${req.method} ${req.resource}`);
+      },
+    };
+    const partialRecords = createRecords({ store, sessions: partialSessions as any, now: () => fixedNow });
+    const partialRes = await partialRecords.createEvent(session, { operationId: testId(985), event: partialEvent });
+    assert.equal(partialRes.status, 'failed');
+    assert.equal(partialRes.partial, true);
+    assert.deepEqual(partialRes.savedIds, ['weight:501']);
+    const partialPoll = await partialRecords.operation(session, testId(985));
+    assert.equal(partialPoll.status, 'failed');
+    assert.deepEqual(partialPoll.savedIds, ['weight:501']);
+
+    // 2c-ii. Retrying remaining length with growthPair and recumbent attaches original pair ID without posting weight again
+    let pairWeightPosts = 0;
+    const pairSessions = {
+      request: async (_sid: string, req: any) => {
+        if (req.method === 'GET') return { results: [] };
+        if (req.method === 'POST' && req.resource === 'weight') { pairWeightPosts++; return { id: 502, ...req.body }; }
+        if (req.method === 'POST' && req.resource === 'height') return { id: 601, ...req.body };
+        throw new Error(`unexpected ${req.method} ${req.resource}`);
+      },
+    };
+    const pairRecords = createRecords({ store, sessions: pairSessions as any, now: () => fixedNow });
+    const pairRetry = await pairRecords.createEvent(session, {
+      operationId: testId(987),
+      event: { type: 'growth', date: '2026-10-25', cm: 58.5, recumbent: true, growthPair: testId(985) },
+    });
+    assert.equal(pairRetry.status, 'saved');
+    assert.equal(pairWeightPosts, 0);
+    assert.equal((store.getEventMetadata('height', '601')?.metadata as any)?.growthPair, testId(985));
+    assert.equal((store.getEventMetadata('height', '601')?.metadata as any)?.recumbent, true);
+
+    // 2d. Recovered feeding create overlapping an existing feed falls back locally just like saveMapped
+    const feedEvent = { type: 'feed', side: 'L', start: '2026-10-25T14:00:00Z', end: '2026-10-25T14:20:00Z' };
+    const feedMapped = mapEvent(feedEvent, 7, fixedNow, { verified: true, volume: 'ml', temperature: 'C', weight: 'kg', length: 'cm' });
+    const feedOp = testId(986);
+    store.beginOperation({
+      id: feedOp, adult: session.adult, resource: 'feedings',
+      intent: { action: 'create-event', type: 'feed', what: null },
+      requestBody: { event: feedEvent, writes: feedMapped.writes, local: null, by: session.adult },
+      metadata: feedMapped.writes.map(w => ({ ...w.metadata, childId: 7, baselineIds: [], attempted: false })),
+    });
+    const overlapSessions = {
+      request: async (_sid: string, req: any) => {
+        if (req.method === 'GET' && req.resource === 'feedings') return { results: [{ id: 9, child: 7, start: '2026-10-25T13:55:00Z', end: '2026-10-25T14:15:00Z', type: 'breast milk', method: 'left breast', notes: '' }] };
+        if (req.method === 'POST' && req.resource === 'feedings') throw new HttpError(400, 'Overlaps existing feeding');
+        return { results: [] };
+      },
+    };
+    const overlapRecords = createRecords({ store, sessions: overlapSessions as any, now: () => fixedNow });
+    const overlapRes = await overlapRecords.operation(session, feedOp);
+    assert.equal(overlapRes.status, 'saved');
+    assert.equal(overlapRes.id, `app:${feedOp}`);
+    assert.ok(store.getAppEvent(feedOp));
+
+    // 3. Recovery enforces add/view permissions
+    const permOp = testId(983);
+    store.beginOperation({
+      id: permOp, adult: session.adult, resource: 'weight+height',
+      intent: { action: 'create-event', type: 'growth', what: null },
+      requestBody: { event, writes: mapped.writes, local: null, by: session.adult },
+      metadata: mapped.writes.map(w => ({ ...w.metadata, childId: 7, baselineIds: [], attempted: false })),
+    });
+    store.putSetting('user:17', 'permissions', ['core.view_weight']);
+    await assert.rejects(
+      records.operation(session, permOp),
+      (err: unknown) => err instanceof HttpError && err.status === 403,
+    );
   } finally { store.close(); }
 });

@@ -84,6 +84,7 @@ def flows_a_to_d(page, kind):
         if confirm_open(page):
             page.evaluate("act('stop-keep')")
 
+    tap(page, page.locator('.tabbar [data-arg="more"]')); step('more tab')
     tap(page, page.locator('[data-act="open-settings"]')); step('settings row')
     pick(page, page.locator('.portrait-upload')); step('add portrait')
     if page.locator('[data-act="portrait-save"]').count():
@@ -92,14 +93,13 @@ def flows_a_to_d(page, kind):
         if page.locator(selector).count():
             tap(page, page.locator(selector).first); step('language')
     tap(page, page.locator('[data-sheet] [data-act="cancel"]')); step('settings cancel')
-    tap(page, page.locator('[data-act="tab"][data-arg="photos"]').first); step('photos row')
+    tap(page, page.locator('.tabbar [data-arg="photos"]')); step('photos tab')
     tap(page, page.locator('[data-act="open-photo"]').first); step('add photo')
     pick(page, page.locator('[data-sheet] [data-act="pick-photo"]')); step('pick photo')
     tap(page, page.locator('[data-sheet] [data-act="save"]')); step('photo save')
     page.wait_for_timeout(500)
-    page.evaluate("S.tab='home';render()")
-    tap(page, page.locator('[data-act="open-more"]')); step('log something else')
-    tap(page, page.locator('[data-sheet] [data-act="open-note"]')); step('note row')
+    tap(page, page.locator('.tabbar [data-arg="more"]')); step('more tab for note')
+    tap(page, page.locator('[data-act="open-note"]')); step('note row')
     pick(page, page.locator('[data-sheet] [data-act="pick-photo"]')); step('note photo')
     tap(page, page.locator('[data-sheet] [data-act="save"]')); step('note save')
     page.wait_for_timeout(500)
@@ -114,10 +114,10 @@ def flow_taps(browser, base, kind):
 
 
 def flow_second_tap(browser, base, kind):
-    """Failure case 1: tap Save at its lower edge, the form closes, a second tap at the same point hits the Stop bar under it."""
+    """Failure case 1: tap Save at its lower edge on a Home form, the form closes, a second tap at the same point hits the Stop bar under it."""
     for width, height in ((390, 844), (320, 568)):
         page = open_running(browser, base, kind, width, height)
-        tap(page, page.locator('[data-act="open-more"]'))
+        page.evaluate("act('open-more')")
         tap(page, page.locator('[data-sheet] [data-act="open-note"]'))
         pick(page, page.locator('[data-sheet] [data-act="pick-photo"]'))
         save = page.locator('[data-sheet] [data-act="save"]')
@@ -137,7 +137,7 @@ def flow_bar_places(browser, base, kind):
     page = open_running(browser, base, kind)
     bar = "document.querySelectorAll('.main > .dock, .dock:not(.in-sheet)').length"
     check(f'{kind} running: the bar shows on Home', page.evaluate(bar) == 1)
-    for tab in ('log', 'charts', 'photos'):
+    for tab in ('log', 'charts', 'photos', 'more'):
         page.evaluate(f"S.tab='{tab}';render()")
         check(f'{kind} running: no pinned bar on {tab}', page.evaluate(bar) == 0)
     page.evaluate("S.tab='home';render()")
@@ -156,7 +156,7 @@ def flow_home_bar(browser, base, kind):
     check(f'{kind} running: the Home bar asks the Stop question', confirm_open(page) and running(page, kind))
     tap(page, page.locator('[data-act="stop-keep"]'))
     check(f'{kind} running: Keep leaves the timer running', not confirm_open(page) and running(page, kind))
-    tap(page, page.locator('[data-act="open-more"]'))
+    tap(page, page.locator('.tile[data-act="open-dia"]'))
     tap(page, page.locator('[data-sheet] [data-act="cancel"]'))
     tap(page, button)
     check(f'{kind} running: a bar tap right after a form closes is ignored', not confirm_open(page))
@@ -174,7 +174,7 @@ def flow_safe_bar_buttons(browser, base):
     page.st['run'] = {**RUN['feed'], 'side': 'bottle'}
     page.reload()
     page.locator('.tile[data-act="open-sleep"]').wait_for()
-    tap(page, page.locator('[data-act="open-more"]'))
+    tap(page, page.locator('.tile[data-act="open-dia"]'))
     tap(page, page.locator('[data-sheet] [data-act="cancel"]'))
     page.locator('.dock [data-act="open-feed"]').click()
     page.wait_for_timeout(100)

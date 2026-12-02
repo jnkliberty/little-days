@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createECDH } from 'node:crypto';
+import { createDecipheriv, createECDH, hkdfSync } from 'node:crypto';
 import test from 'node:test';
 import { createAlerts } from '../server/alerts.ts';
 import { createHousehold } from '../server/household.ts';
@@ -11,14 +11,44 @@ import { hashSecret, openStore } from '../server/store.ts';
 import { createTimers } from '../server/timers.ts';
 import { createCare } from '../server/care.ts';
 import { createPhotos } from '../server/photos.ts';
+import { getZone, setZone } from '../server/zone.ts';
 import { Readable } from 'node:stream';
 
 const op = (tail: string) => `00000000-0000-4000-8000-0000000000${tail}`;
 
-function phoneKeys() {
+function phoneKeysWithSecret() {
   const ecdh = createECDH('prime256v1');
   ecdh.generateKeys();
-  return { p256dh: ecdh.getPublicKey().toString('base64url'), auth: Buffer.alloc(16, 7).toString('base64url') };
+  const authBuf = Buffer.alloc(16, 7);
+  return {
+    ecdh,
+    authBuf,
+    keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: authBuf.toString('base64url') },
+  };
+}
+
+function phoneKeys() {
+  return phoneKeysWithSecret().keys;
+}
+
+function decryptPushBody(raw: Uint8Array, uaEcdh: ReturnType<typeof createECDH>, authBuf: Buffer): Record<string, unknown> {
+  const body = Buffer.from(raw);
+  const salt = body.subarray(0, 16);
+  const idlen = body[20];
+  const asPublic = body.subarray(21, 21 + idlen);
+  const ciphertextWithTag = body.subarray(21 + idlen);
+  const ciphertext = ciphertextWithTag.subarray(0, ciphertextWithTag.length - 16);
+  const tag = ciphertextWithTag.subarray(ciphertextWithTag.length - 16);
+  const shared = uaEcdh.computeSecret(asPublic);
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0', 'utf8'), uaEcdh.getPublicKey(), asPublic]);
+  const ikm = Buffer.from(hkdfSync('sha256', shared, authBuf, keyInfo, 32));
+  const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0', 'utf8'), 16));
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0', 'utf8'), 12));
+  const decipher = createDecipheriv('aes-128-gcm', cek, nonce);
+  decipher.setAuthTag(tag);
+  const padded = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  assert.equal(padded[padded.length - 1], 0x02);
+  return JSON.parse(padded.subarray(0, padded.length - 1).toString('utf8'));
 }
 
 async function reqJson(router: ReturnType<typeof createRouter>, session: { sessionId: string; csrfToken: string; adult: string }, method: string, path: string, body?: unknown) {
@@ -122,10 +152,11 @@ function makeFixture(opts: {
     },
   };
 
-  const sentPushes: { url: string; ttl: string; bodyLen: number }[] = [];
+  const sentPushes: { url: string; ttl: string; bodyLen: number; bodyBytes: Uint8Array | null }[] = [];
   let pushResponder: (url: string, init?: RequestInit) => Promise<Response> | Response = async (url, init) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    sentPushes.push({ url, ttl: headers.TTL || '', bodyLen: Buffer.isBuffer(init?.body) ? init.body.length : 0 });
+    const bodyBytes = init?.body instanceof Uint8Array ? new Uint8Array(init.body) : null;
+    sentPushes.push({ url, ttl: headers.TTL || '', bodyLen: bodyBytes ? bodyBytes.byteLength : 0, bodyBytes });
     return new Response('', { status: 201 });
   };
   const fetchImpl: typeof fetch = opts.fetchImpl ?? (async (url, init) => pushResponder(String(url), init));
@@ -184,10 +215,16 @@ test('push subscription sets created_at, blocks cross-session hijack (409), scop
     assert.equal(active2[0].createdAt, createdAt);
     assert.equal(active2[0].updatedAt, createdAt + 5000);
 
-    // Cross-session live binding conflict returns 409
+    // Cross-session live binding conflict returns 409 (including host-case and default-port variants)
+    for (const variant of [ep, 'https://WEB.PUSH.APPLE.COM/phone-1', 'https://web.push.apple.com:443/phone-1']) {
+      await assert.rejects(
+        () => reqJson(f.router, s2, 'POST', '/api/push/subscribe', { endpoint: variant, keys: phoneKeys() }),
+        (err: unknown) => err instanceof HttpError && err.status === 409,
+      );
+    }
     await assert.rejects(
-      () => reqJson(f.router, s2, 'POST', '/api/push/subscribe', { endpoint: ep, keys: phoneKeys() }),
-      (err: unknown) => err instanceof HttpError && err.status === 409,
+      () => reqJson(f.router, s2, 'POST', '/api/push/subscribe', { endpoint: `${ep}#hijack`, keys: phoneKeys() }),
+      (err: unknown) => err instanceof HttpError && err.status === 400,
     );
 
     // Unsubscribe from another session does NOT delete s1's subscription
@@ -203,10 +240,21 @@ test('push subscription sets created_at, blocks cross-session hijack (409), scop
 
 // Failure case: ordinary medicine POST misses scheduling, polling an old create reverts a correction, or logging an early next dose leaves the old alert armed.
 test('medicine scheduling handles ordinary POST, correction immunity on stale poll, early next dose auto-cancel, and DST instant', async () => {
+  const previousZone = getZone();
+  setZone('America/Chicago');
   const f = makeFixture({ nowMs: Date.parse('2026-11-01T07:30:00.000Z') }); // second 1:30 AM Chicago DST fallback
   try {
     const s1 = await f.makeSession('Sage');
-    await reqJson(f.router, s1, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-1', keys: phoneKeys() });
+    const s1Secret = phoneKeysWithSecret();
+    await reqJson(f.router, s1, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-1', keys: s1Secret.keys });
+
+    // First 1:30 AM CDT (06:30Z) and second 1:30 AM CST (07:30Z) must schedule distinct UTC due times +4h each
+    const firstFallback = '2026-11-01T06:30:00.000Z';
+    const firstDose = await reqJson(f.router, s1, 'POST', '/api/events', {
+      operationId: op('0f'),
+      event: { type: 'med', name: 'Tylenol', dose: '2', unit: 'ml', next: 4, time: firstFallback },
+    });
+    assert.equal(f.store.getAlertDue(String(firstDose.body.id))?.dueAt, Date.parse(firstFallback) + 4 * 3600_000);
 
     // Ordinary POST schedules immediately without polling /api/operations/:id
     const dose1Time = '2026-11-01T07:30:00.000Z';
@@ -217,10 +265,21 @@ test('medicine scheduling handles ordinary POST, correction immunity on stale po
     assert.equal(created.body.status, 'saved');
     const medId = String(created.body.id);
     // Baby Buddy body must NOT contain next_dose_interval
-    assert.equal('next_dose_interval' in f.bb.medication[0], false);
+    assert.equal('next_dose_interval' in f.bb.medication[1], false);
     const due1 = f.store.getAlertDue(medId);
     assert.ok(due1);
     assert.equal(due1.dueAt, Date.parse(dose1Time) + 4 * 3600_000);
+
+    // Deliver the first fallback dose and decrypt payload to verify D5 no-PII lock-screen privacy
+    f.setNow(Date.parse(firstFallback) + 4 * 3600_000 + 1000);
+    await f.alerts.tick();
+    assert.equal(f.sentPushes.length, 1);
+    assert.ok(f.sentPushes[0].bodyLen > 0 && f.sentPushes[0].bodyBytes);
+    const decryptedEn = decryptPushBody(f.sentPushes[0].bodyBytes!, s1Secret.ecdh, s1Secret.authBuf);
+    assert.equal(decryptedEn.type, 'medicine');
+    assert.equal(String(decryptedEn.body).includes('Tylenol'), false, 'lock-screen push must never include medicine name');
+    assert.equal(String(decryptedEn.body).includes('Ada'), false, 'lock-screen push must never include baby name');
+    f.setNow(Date.parse(dose1Time));
 
     // Correct dose time to 1 hour later
     const dose1Corrected = '2026-11-01T08:30:00.000Z';
@@ -252,13 +311,25 @@ test('medicine scheduling handles ordinary POST, correction immunity on stale po
     assert.ok(f.store.getAlertDue(String(early.body.id)), 'new dose alert must be armed');
     assert.ok(f.store.getAlertDue(otherId), 'different medicine alert must stay armed');
 
-    // Clearing next hours on edit deletes due row
+    // Clearing next hours on edit deletes due row so Iron does not fire when 13:30Z passes
     await reqJson(f.router, s1, 'PATCH', `/api/events/${encodeURIComponent(otherId)}`, {
       operationId: op('14'),
       event: { type: 'med', name: 'Iron', dose: '1', unit: 'ml', next: null, time: dose1Time },
     });
     assert.equal(f.store.getAlertDue(otherId), null);
-  } finally { f.store.close(); }
+
+    // Switch adult to Spanish and verify decrypted push uses Spanish wording with no medicine name
+    await reqJson(f.router, s1, 'PATCH', '/api/preferences', { operationId: op('15'), lang: 'es', units: 'metric', palette: 'Sorbet', night: false });
+    f.setNow(Date.parse('2026-11-01T10:00:00.000Z') + 4 * 3600_000 + 1000);
+    await f.alerts.tick();
+    assert.equal(f.sentPushes.length, 2);
+    const decryptedEs = decryptPushBody(f.sentPushes[1].bodyBytes!, s1Secret.ecdh, s1Secret.authBuf);
+    assert.match(String(decryptedEs.body), /medicamento|dosis/i);
+    assert.equal(String(decryptedEs.body).toLowerCase().includes('vitamin'), false);
+  } finally {
+    setZone(previousZone);
+    f.store.close();
+  }
 });
 
 // Failure case: provider 503 or restart loses alerts, 400/413 deletes healthy phones, 401/403 hides error, or 401 wipes permissions.
@@ -297,7 +368,8 @@ test('delivery retries on 503, preserves bindings on 400/413, surfaces 401/403, 
       if (mode === '503') return new Response('', { status: 503 });
       if (mode === '413') return new Response('', { status: 413 });
       if (mode === '401') return new Response('', { status: 401 });
-      f.sentPushes.push({ url, ttl: headers.TTL || '', bodyLen: 1 });
+      const bytes = init?.body instanceof Uint8Array ? new Uint8Array(init.body) : null;
+      f.sentPushes.push({ url, ttl: headers.TTL || '', bodyLen: bytes ? bytes.byteLength : 0, bodyBytes: bytes });
       return new Response('', { status: 201 });
     });
     // Within 5-min backoff window, Baby Buddy is NOT re-queried for Sage
@@ -323,7 +395,12 @@ test('delivery retries on 503, preserves bindings on 400/413, surfaces 401/403, 
     const cfgErr = await reqJson(f.router, s1, 'GET', '/api/push/config');
     assert.equal(cfgErr.body.authError, true);
 
-    // 5. 201 succeeds on Sage's pinned binding, clears authError, and never re-sends
+    // Enroll a newer 3rd phone for Sage during retry -> pinned retry must still stay on sage-b
+    const s1c = await f.makeSession('Sage');
+    f.setNow(f.now() + 1000);
+    await reqJson(f.router, s1c, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-c', keys: phoneKeys() });
+
+    // 5. 201 succeeds on Sage's pinned binding (sage-b, not newer sage-c), clears authError, and never re-sends
     mode = '201';
     f.setNow(f.now() + 360_000);
     await f.alerts.tick();
@@ -449,7 +526,13 @@ test('boundary rules schedule morning nap and feed alerts at 6:50 AM and read-on
     assert.ok(napDue.dueAt >= Date.parse('2026-11-23T13:00:00.000Z'), 'nap due time must be at or after 7:00 AM');
     assert.ok(feedDue.dueAt >= Date.parse('2026-11-23T13:00:00.000Z'), 'feed due time must be at or after 7:00 AM');
 
-    // Startup marks enabled forecasts dirty and background recovery runs read-only without mutating pending stops
+    // Startup marks enabled forecasts dirty and background recovery runs read-only without mutating an overdue pending stop
+    const s2 = await f.makeSession('Rowan');
+    const startedTimer = await f.timers.start(s2, { operationId: op('43'), kind: 'feed', side: 'L' });
+    f.setNow(f.now() + 30_000);
+    const pendingStop = await f.timers.stop(s2, String(startedTimer.timerId), { operationId: op('44') });
+    assert.equal(pendingStop.status, 'pending');
+    f.setNow(f.now() + 15_000); // past 10s Undo deadline
     f.alerts.start();
     await f.alerts.stop();
     const dirty = f.store.getSetting('app', 'forecastSyncDirty') as { feed?: boolean; nap?: boolean };
@@ -459,6 +542,7 @@ test('boundary rules schedule morning nap and feed alerts at 6:50 AM and read-on
     const clean = f.store.getSetting('app', 'forecastSyncDirty') as { feed?: boolean; nap?: boolean };
     assert.equal(clean.feed, false);
     assert.equal(clean.nap, false);
+    assert.equal(f.store.getOperation(op('44'))?.state, 'pending', 'read-only forecast tick must not take over or mutate another adult pending stop');
   } finally { f.store.close(); }
 });
 
@@ -574,7 +658,8 @@ test('two-phone selection, 410 fallback, pinned retry, tight TTL, zero-subscribe
       event: { type: 'feed', side: 'L', start: new Date(f.now() - 20 * 60_000).toISOString(), end: new Date(f.now() - 5 * 60_000).toISOString() },
     });
     f.bbRequests.length = 0;
-    await f.alerts.onWrite(sNew, op('60'));
+    f.alerts.onWrite(sNew, op('60'));
+    await f.alerts.flush();
     assert.equal(f.bbRequests.length, 0, 'alerts.onWrite must make 0 Baby Buddy calls when nobody subscribes to feed forecast');
 
     // Tight TTL capped by session expiry (120s left) and 410 falls back to older phone in same tick
@@ -596,6 +681,19 @@ test('two-phone selection, 410 fallback, pinned retry, tight TTL, zero-subscribe
     assert.equal(calls[1].url, 'https://web.push.apple.com/sage-old');
     assert.ok(calls[1].ttl <= 120 && calls[1].ttl >= 118, `TTL must cap at session expiry (${calls[1].ttl})`);
     assert.equal(f.store.listActivePushSubscriptions(f.now(), 17).length, 1, '410 must remove dead binding only');
+
+    // Nap alert due at 18:55 CST (5 min before 7 PM) caps TTL at <= 300s (7 PM daytime cutoff)
+    f.store.renewSession(sOld.sessionId, f.now() + 24 * 3600_000);
+    await reqJson(f.router, sOld, 'PUT', '/api/push/preferences', { nap: 'on' });
+    f.store.putSetting('app', 'forecastSyncDirty', { feed: false, nap: false });
+    f.store.upsertAlertDue({
+      eventId: 'nap:cap-test', scheduleId: op('69'), type: 'nap',
+      dueAt: f.now() - 1000, expiresAt: f.now() + 2 * 3600_000, recipient: null, nameKey: null,
+    });
+    calls.length = 0;
+    await f.alerts.tick();
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].ttl <= 300 && calls[0].ttl >= 295, `nap TTL must cap at 7 PM (${calls[0].ttl}s)`);
 
     // Note-only medicine edit (omitting next) preserves nextDoseHours and exact doseTimeISO
     const dstDose = '2026-11-01T07:30:00.000Z';
@@ -908,6 +1006,105 @@ test('pre-upgrade PATCH /api/preferences bridges alerts safely and avoids 409 or
     assert.deepEqual(afterBridge.body.preferences, { reminder: 'off', medicine: 'on', nap: 'on', feed: 'on' });
     const storedDisplay = f.store.getSetting('user:17', 'preferences') as Record<string, unknown>;
     assert.equal('alerts' in storedDisplay, false, 'household preferences must not persist alerts key');
+  } finally { f.store.close(); }
+});
+
+test('H15: a broken newest subscriber falls through to healthy subscribers and backs off auth failures', async () => {
+  const nowNoon = Date.parse('2026-11-23T18:00:00.000Z');
+  const f = makeFixture({ nowMs: nowNoon });
+  try {
+    const sHealthy = await f.makeSession('Sage'); // userId 17
+    const sBroken = await f.makeSession('Rowan'); // userId 18
+    await reqJson(f.router, sHealthy, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/sage-ok', keys: phoneKeys() });
+    await reqJson(f.router, sHealthy, 'PUT', '/api/push/preferences', { feed: 'on' });
+    f.setNow(f.now() + 2000);
+    await reqJson(f.router, sBroken, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/rowan-bad', keys: phoneKeys() });
+    await reqJson(f.router, sBroken, 'PUT', '/api/push/preferences', { feed: 'on' });
+    await f.alerts.flush();
+
+    // Seed 15 daytime feeds + today's feed so forecast window is computable
+    const baseDay = Date.parse('2026-11-23T06:00:00.000Z');
+    let id = 1;
+    for (let d = -5; d <= -1; d++) {
+      for (const h of [8, 10, 12]) {
+        const start = new Date(baseDay + d * 86_400_000 + h * 3600_000).toISOString();
+        const end = new Date(baseDay + d * 86_400_000 + h * 3600_000 + 20 * 60_000).toISOString();
+        f.bb.feedings.push({ id: id++, child: 7, type: 'breast milk', method: 'left breast', start, end, notes: '' });
+      }
+    }
+    f.bb.feedings.push({ id: id++, child: 7, type: 'breast milk', method: 'left breast', start: new Date(f.now() - 60 * 60_000).toISOString(), end: new Date(f.now() - 40 * 60_000).toISOString(), notes: '' });
+
+    // Rowan's upstream session fails with 401; Sage's stays healthy
+    let rowanAttempts = 0;
+    f.setBbInterceptor((uid, req) => {
+      if (uid === 18 && req.resource === 'feedings') { rowanAttempts++; throw new HttpError(401, 'auth failed'); }
+      return undefined;
+    });
+    f.alerts.start();
+    await f.alerts.stop();
+    await f.alerts.tick();
+    const dirtyAfter = f.store.getSetting('app', 'forecastSyncDirty') as { feed?: boolean };
+    assert.equal(dirtyAfter.feed, false, 'healthy subscriber must clear dirty flag even when newest subscriber gets 401');
+    assert.equal(f.store.listAlertsDue('feed').length, 1, 'healthy subscriber must compute and schedule the feed alert');
+    assert.equal(rowanAttempts, 1);
+
+    // Subsequent refresh within 5-minute auth backoff skips broken reader (Rowan) without hammering upstream
+    f.alerts.start();
+    await f.alerts.stop();
+    f.setNow(f.now() + 60_000);
+    await f.alerts.tick();
+    assert.equal(rowanAttempts, 1, 'broken reader must be skipped during per-user auth backoff');
+    assert.equal((f.store.getSetting('app', 'forecastSyncDirty') as { feed?: boolean }).feed, false);
+
+    // Once backoff expires, Rowan is tried once more and Sage still succeeds
+    f.alerts.start();
+    await f.alerts.stop();
+    f.setNow(f.now() + 6 * 60_000);
+    await f.alerts.tick();
+    assert.equal(rowanAttempts, 2, 'broken reader should be retried after auth backoff expires');
+    assert.equal((f.store.getSetting('app', 'forecastSyncDirty') as { feed?: boolean }).feed, false);
+
+    // Legacy non-canonical push subscription endpoint still blocks cross-session hijack (409)
+    const legacyRes = f.store.upsertPushSubscription({
+      endpoint: 'https://WEB.PUSH.APPLE.COM:443/legacy-phone',
+      p256dh: phoneKeys().p256dh,
+      auth: phoneKeys().auth,
+      sessionIdHash: hashSecret(sHealthy.sessionId),
+      nowMs: f.now(),
+    });
+    assert.equal(legacyRes.conflict, false);
+    await assert.rejects(
+      () => reqJson(f.router, sBroken, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/legacy-phone', keys: phoneKeys() }),
+      (err: unknown) => err instanceof HttpError && err.status === 409,
+    );
+
+    // A 403 on feedings for a single reader must NOT block nap forecasts for that same reader
+    const f2 = makeFixture({ nowMs: nowNoon });
+    try {
+      const sOnly = await f2.makeSession('Sage');
+      await reqJson(f2.router, sOnly, 'POST', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/only-ok', keys: phoneKeys() });
+      await reqJson(f2.router, sOnly, 'PUT', '/api/push/preferences', { feed: 'on', nap: 'on' });
+      await f2.alerts.flush();
+      for (let d = -5; d <= -1; d++) {
+        for (const h of [9, 12, 15]) {
+          const start = new Date(baseDay + d * 86_400_000 + h * 3600_000).toISOString();
+          const end = new Date(baseDay + d * 86_400_000 + (h + 1) * 3600_000).toISOString();
+          f2.bb.sleep.push({ id: id++, child: 7, nap: true, start, end, notes: '' });
+        }
+      }
+      f2.bb.sleep.push({ id: id++, child: 7, nap: true, start: new Date(f2.now() - 120 * 60_000).toISOString(), end: new Date(f2.now() - 60 * 60_000).toISOString(), notes: '' });
+      f2.setBbInterceptor((_uid, req) => {
+        if (req.resource === 'feedings') throw new HttpError(403, 'forbidden feedings');
+        return undefined;
+      });
+      f2.alerts.start();
+      await f2.alerts.stop();
+      await f2.alerts.tick();
+      const d2 = f2.store.getSetting('app', 'forecastSyncDirty') as { feed?: boolean; nap?: boolean };
+      assert.equal(d2.feed, true, 'feed remains dirty when feedings is 403');
+      assert.equal(d2.nap, false, 'nap forecast must still succeed despite 403 on feedings');
+      assert.equal(f2.store.listAlertsDue('nap').length, 1);
+    } finally { f2.store.close(); }
   } finally { f.store.close(); }
 });
 

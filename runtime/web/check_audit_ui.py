@@ -223,8 +223,7 @@ def audit_reminders(browser, base):
     """Failure case: the reminder form starts with a wrong person or Reminder is missing from More."""
     for me in ("Sam", "Alex"):
         page = open_page(browser, base, me=me)
-        page.locator("[data-act='open-more']").click()
-        page.locator("[data-sheet]").wait_for()
+        page.locator(".tabbar [data-arg='more']").click()
         check(f"{me}: the More list has the reminder row", page.locator("[data-act='open-reminder']").count() == 1)
         page.locator("[data-act='open-reminder']").click()
         got = page.evaluate("S.sheet && S.sheet.recipient")

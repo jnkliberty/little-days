@@ -20,16 +20,18 @@ from zoneinfo import ZoneInfo
 
 
 def day_events(day: datetime, rng: random.Random) -> list[dict]:
-    """One invented day. `day` is local midnight. Times are local; sleeps never overlap."""
+    """One invented day. `day` is local midnight. Times use UTC-elapsed offsets so sleeps never overlap across DST."""
+    base = day.astimezone(timezone.utc)
+
     def at(hour: float) -> datetime:
-        return day + timedelta(minutes=round(hour * 60 + rng.uniform(-12, 12)))
+        return base + timedelta(minutes=round(hour * 60 + rng.uniform(-12, 12)))
 
     def span(start_hour: float, minutes: int, kind: str, **more) -> dict:
         start = at(start_hour)
         return {"type": kind, "start": start, "end": start + timedelta(minutes=minutes), **more}
 
     events = [span(0.0, 160, "sleep", nap=False), span(3.25, 175, "sleep", nap=False), span(9.5, 65, "sleep", nap=True),
-              span(13.0, 85, "sleep", nap=True), span(16.25, 35, "sleep", nap=True), span(19.75, 220, "sleep", nap=False)]
+              span(13.0, 85, "sleep", nap=True), span(16.25, 35, "sleep", nap=True), span(19.5, 170, "sleep", nap=False)]
     for hour, how in [(2.8, "bottle"), (6.4, "breast"), (9.0, "bottle"), (12.0, "breast"), (15.0, "bottle"), (17.6, "breast"), (19.2, "bottle"), (23.6, "breast")]:
         events.append({"type": "bottle", "milk": "formula", "ml": rng.choice([70, 80, 90, 100, 110]), "time": at(hour)} if how == "bottle" else span(hour, rng.choice([12, 15, 18]), "feed", side=rng.choice(["L", "R"])))
     for hour in (6.5, 9.2, 12.3, 15.4, 18.5, 21.2):

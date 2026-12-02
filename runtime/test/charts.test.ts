@@ -90,3 +90,23 @@ test('L5 growth draws one point as a finite dot with no line, and several points
   assert.match(many, /<path d="M[^"]*L/);
   for (const y of numbers(many, 'circle', 'cy')) assert.ok(y >= 12 - 5 && y <= 216 - 32 + 5, `dot y ${y} is inside the plot`);
 });
+
+test('3-way feed charts draw striped pattern for breast milk bottles and outlined diamond in rhythm', () => {
+  // Failure case: breast milk bottles using the same solid dark-gold formula fill instead of striped gold / outlined diamond.
+  const rows = [{ x: 'M', v: [3, 2, 1] }, { x: 'Today', part: true, v: [1, 1, 0] }];
+  const panel = { ...charts.scale(10, 5, 6), colors: ['var(--chart-breast)', 'var(--chart-breast)', 'var(--chart-bottle)'], patterns: [null, 'stripe', null], names: ['', '', ''], right: 16 };
+  const colSvg = charts.columns(326, 'Feeds', rows, panel, ['a', 'b'], 'chart-feeds', '');
+  assert.match(colSvg, /<pattern id="ld-stripe-\d+"/);
+  assert.match(colSvg, /fill="url\(#ld-stripe-\d+\)" stroke="var\(--chart-breast\)"/);
+
+  const repSvg = charts.reportColumns(326, 'Feeds', [{ x: 'M', v: [3, 2] }], { ...charts.scale(10, 5, 5), colors: ['var(--chart-breast)', 'var(--chart-breast)'], patterns: [null, 'stripe'], names: ['', ''], right: 16 });
+  assert.match(repSvg, /<pattern id="ld-stripe-\d+"/);
+  assert.match(repSvg, /fill="url\(#ld-stripe-\d+\)" stroke="var\(--chart-breast\)"/);
+
+  const rhythmSvg = charts.rhythm(326, [{
+    label: 'Nov 8', today: false, sleep: [], until: 1440, empty: '',
+    feeds: [{ t: 100, kind: 'breast' }, { t: 200, kind: 'bottle', milk: 'breast' }, { t: 300, kind: 'bottle', milk: 'formula' }],
+  }], [[0, '7 AM', 'start'], [1440, '7 AM', 'end']], 'Rhythm');
+  assert.match(rhythmSvg, /class="bm-bottle"[^>]*fill="var\(--card\)" stroke="var\(--chart-breast\)"/);
+  assert.match(rhythmSvg, /fill="var\(--chart-bottle\)" stroke="var\(--card\)"/);
+});

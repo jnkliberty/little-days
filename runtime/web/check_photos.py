@@ -54,6 +54,11 @@ def sheet_text(page):
     return page.locator('[data-sheet]').inner_text() if page.locator('[data-sheet]').count() else ''
 
 
+def open_settings(page):
+    page.locator('.tabbar [data-arg="more"]').click()
+    page.locator('[data-act="open-settings"]').click()
+
+
 def flow_captions(browser, base, lang):
     page = open_app(browser, base, 390, 844, AT, lang=lang)
     now = page.st['entries'][0]['t'] + 95
@@ -164,7 +169,7 @@ def flow_redraw_during_picker(browser, base, lang):
 def flow_portrait_redraw(browser, base, lang):
     page = open_app(browser, base, 390, 844, AT, lang=lang)
     page.set_default_timeout(4000)
-    page.locator('[data-act="open-settings"]').click()  # The baby photo moved into Settings (R3).
+    open_settings(page)  # The baby photo moved into Settings (R3).
     if not page.locator('.portrait-file').count():
         check(f'{lang}: portrait picker is in Settings', False)
         return
@@ -225,7 +230,7 @@ def flow_server_refusal(browser, base, lang):
 def flow_portrait(browser, base, lang):
     page = open_app(browser, base, 390, 844, AT, lang=lang)
     page.set_default_timeout(4000)
-    page.locator('[data-act="open-settings"]').click()  # The baby photo moved into Settings (R3).
+    open_settings(page)  # The baby photo moved into Settings (R3).
     if not page.locator('.portrait-file').count():
         check(f'{lang}: portrait picker is in Settings', False)
         return
@@ -296,7 +301,7 @@ def flow_big_photo_portrait(browser, base, lang):
     page.set_default_timeout(15000)
     posts = []
     capture(page, '**/api/child/portrait', posts)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'IMG_4022.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(4032, 3024)})
     # The pick saves itself (owner, 2026-11-19); there is no Save tap.
     wait_puts(page, posts, 1)
@@ -363,7 +368,7 @@ def flow_busy_portrait(browser, base, lang):
     page.set_default_timeout(8000)
     posts = []
     capture(page, '**/api/child/portrait', posts)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.evaluate('window.__firstSlow = true')
     page.evaluate(DELAY)
     page.locator('.portrait-file').set_input_files({'name': 'first.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(800, 600)})
@@ -432,10 +437,10 @@ def flow_stuck_other_form(browser, base, lang):
     page = open_app(browser, base, 390, 844, AT, lang=lang)
     page.set_default_timeout(8000)
     page.evaluate(HANG)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'p.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(800, 600)})
     page.wait_for_function('S.photoBusy === true', timeout=2000)
-    page.evaluate("() => { S.sheet = null; render(); }")
+    page.evaluate("() => { S.sheet = null; S.tab = 'home'; render(); }")
     page.locator('.tile[data-act="open-feed"]').click()
     page.locator('[data-act="ftab"][data-arg="bottle"]').click()
     page.locator('[data-sheet] [data-act="ml-set"]').first.click()
@@ -543,7 +548,7 @@ def flow_portrait_autosave(browser, base, lang, engine):
     puts = []
     portrait_server(page, puts)
     page.evaluate(HOLD)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'IMG_5001.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     page.wait_for_function('typeof window.__release === "function"', timeout=8000)
     page.get_by_text(SAVING[lang]).first.wait_for()
@@ -555,6 +560,7 @@ def flow_portrait_autosave(browser, base, lang, engine):
     page.wait_for_function('!S.portraitDraft')
     baby_shot(page, f'portrait-saved-{lang}')
     page.locator('[data-sheet] [data-act="cancel"]').click()
+    page.locator('.tabbar [data-arg="home"]').click()
     page.locator('header.top img.home-portrait').wait_for(timeout=4000)
     check(f'{engine} {lang}: a picked portrait saves with exactly one PUT and no other tap, and Home shows it ({len(puts)} PUT)',
           len(puts) == 1 and page.locator('header.top img.home-portrait').count() == 1)
@@ -570,7 +576,7 @@ def flow_portrait_failed(browser, base, lang, engine):
         page.set_default_timeout(8000)
         puts = []
         portrait_server(page, puts, fail=1, status=status)
-        page.locator('[data-act="open-settings"]').click()
+        open_settings(page)
         page.locator('.portrait-file').set_input_files({'name': 'IMG_5002.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
         wait_puts(page, puts, 1)
         retry = page.locator(button)
@@ -603,7 +609,7 @@ def flow_portrait_second_pick(browser, base, lang, engine):
     puts = []
     portrait_server(page, puts)
     page.evaluate(HOLD)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     page.wait_for_function('typeof window.__release === "function"', timeout=8000)
     enabled = page.locator('.portrait-file').is_enabled()
@@ -631,7 +637,7 @@ def flow_portrait_language(browser, base, lang, engine):
     page.evaluate("""() => { const real = LittleDaysAPI.writes.savePreferences;
       LittleDaysAPI.writes.savePreferences = (p, op) => new Promise(done => { window.__prefs = () => done(real(p, op)); }); }""")
     page.route('**/api/preferences', lambda route: route.fulfill(json={'status': 'saved', 'operationId': 'p', 'state': page.st}))
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     other = 'es' if lang == 'en' else 'en'
     page.locator(f'[data-setting="lang"][data-value="{other}"]').click()
@@ -649,7 +655,7 @@ def flow_portrait_pending(browser, base, lang, engine):
     page.set_default_timeout(8000)
     puts = []
     portrait_server(page, puts, pending=2)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     wait_puts(page, puts, 1)
     page.wait_for_timeout(500)  # the first check (700 ms) has not answered yet
@@ -670,7 +676,7 @@ def flow_portrait_permission(browser, base, lang, engine):
     puts = []
     portrait_server(page, puts)
     page.evaluate(DELAY)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     page.wait_for_function('S.photoBusy === true', timeout=2000)
     page.evaluate('S.permissions.resources.children.change = false; render()')
@@ -689,7 +695,7 @@ def flow_portrait_failed_with_newer(browser, base, lang, engine):
     puts = []
     portrait_server(page, puts, fail=1)
     page.evaluate(HOLD)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     page.wait_for_function('typeof window.__release === "function"', timeout=8000)
     pick_portrait(page, 'B.jpg', noise_jpeg(1000, 700))
@@ -725,7 +731,7 @@ def flow_portrait_photo_retry(browser, base, lang, engine):
     page.route(re.compile(r'/api/child/portrait(\?.*)?$'), upload)
     page.route('**/api/operations/*', lambda route: route.fulfill(json={'status': 'pending', 'operationId': route.request.url.rsplit('/', 1)[1],
                                                                          'needsRetry': True, 'requiresPhoto': True, 'portrait': True}))
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': noise_jpeg(1200, 900)})
     retry = page.locator('[data-act="retry-write"]')
     retry.wait_for()
@@ -773,7 +779,7 @@ def flow_portrait_same_photo(browser, base, lang, engine):
     page.route('**/api/operations/*', lambda route: route.fulfill(json={'status': 'pending', 'operationId': route.request.url.rsplit('/', 1)[1],
                                                                          'needsRetry': True, 'requiresPhoto': True, 'portrait': True}))
     photo_bytes = noise_jpeg(1200, 900)
-    page.locator('[data-act="open-settings"]').click()
+    open_settings(page)
     page.locator('.portrait-file').set_input_files({'name': 'A.jpg', 'mimeType': 'image/jpeg', 'buffer': photo_bytes})
     page.locator('[data-act="retry-write"]').wait_for()
     pick_portrait(page, 'A-again.jpg', photo_bytes)

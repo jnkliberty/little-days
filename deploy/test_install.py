@@ -128,5 +128,40 @@ class StepOrder(unittest.TestCase):
         self.assertEqual(ran, ["one"])
 
 
+class SampleData(unittest.TestCase):
+    def test_load_sample_never_generates_overlapping_sleeps_or_feeds_across_dst(self):
+        import importlib.util
+        import random
+        from datetime import datetime, timedelta, timezone
+        from pathlib import Path
+        from zoneinfo import ZoneInfo
+
+        spec = importlib.util.spec_from_file_location("load_sample", Path(__file__).resolve().parents[1] / "sample" / "load_sample.py")
+        load_sample = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(load_sample)
+
+        for zone_name in ("America/Chicago", "America/Santiago", "UTC"):
+            zone = ZoneInfo(zone_name)
+            rng = random.Random(2026)
+            for kind in ("sleep", "feed"):
+                spans = []
+                start_day = datetime(2026, 1, 1, tzinfo=zone)
+                for offset in range(366):
+                    day = start_day + timedelta(days=offset)
+                    for event in load_sample.day_events(day, rng):
+                        if event["type"] == kind:
+                            s = event["start"].astimezone(timezone.utc)
+                            e = event["end"].astimezone(timezone.utc)
+                            self.assertLess(s, e, f"{zone_name} {day.date()} {kind} inverted")
+                            spans.append((s, e))
+                spans.sort()
+                for i in range(1, len(spans)):
+                    self.assertLessEqual(
+                        spans[i - 1][1],
+                        spans[i][0],
+                        f"{zone_name} {kind} overlap: {spans[i - 1]} vs {spans[i]}",
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()

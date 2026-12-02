@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
 import { localDate, mapBabyBuddyRecord, relativeMinutes, validNextDoseHours } from './mapping.ts';
-import { ensureVapidKeys, sendWebPush, validPushContact, validSubscriptionInput } from './push.ts';
+import { ensureVapidKeys, sendWebPush, validPushContact, validPushEndpoint, validSubscriptionInput } from './push.ts';
 import type { VapidKeys } from './push.ts';
 import type { Session } from './app.ts';
 import type { SessionService } from './session.ts';
@@ -222,6 +222,12 @@ export function createAlerts({
     feed: { attempts: 0, nextAt: 0 },
     nap: { attempts: 0, nextAt: 0 },
   };
+  const readerAuthBackoff = new Map<string, { attempts: number; nextAt: number }>();
+  const clearReaderBackoff = (uid: number, kind?: 'feed' | 'nap') => {
+    readerAuthBackoff.delete(`user:${uid}`);
+    if (kind) readerAuthBackoff.delete(`perm:${uid}:${kind}`);
+    else { readerAuthBackoff.delete(`perm:${uid}:feed`); readerAuthBackoff.delete(`perm:${uid}:nap`); }
+  };
   const forecastChain: Record<'feed' | 'nap', Promise<void>> = {
     feed: Promise.resolve(),
     nap: Promise.resolve(),
@@ -440,13 +446,17 @@ export function createAlerts({
     return { entries, activeTimer: hasActiveTimer(kind, rowList(rawTimers), child) };
   }
 
-  function pickForecastReader(kind: 'feed' | 'nap', preferredUserId: number | undefined, nowMs: number): number | null {
+  function forecastReaders(kind: 'feed' | 'nap', preferredUserId: number | undefined, nowMs: number): number[] {
     const allowed = new Set(sessions.people());
+    const readers: number[] = [];
+    const pushIfNew = (uid: number) => { if (!readers.includes(uid)) readers.push(uid); };
     if (preferredUserId != null && hasPermission(preferredUserId, kind)) {
-      if (store.listLiveSessionsForUser(preferredUserId, nowMs).some(row => allowed.has(row.adult))) return preferredUserId;
+      if (store.listLiveSessionsForUser(preferredUserId, nowMs).some(row => allowed.has(row.adult))) pushIfNew(preferredUserId);
     }
-    const found = activeSubs(nowMs).find(sub => alertEnabled(sub.babyBuddyUserId, kind) && hasPermission(sub.babyBuddyUserId, kind));
-    return found ? found.babyBuddyUserId : null;
+    for (const sub of activeSubs(nowMs)) {
+      if (alertEnabled(sub.babyBuddyUserId, kind) && hasPermission(sub.babyBuddyUserId, kind)) pushIfNew(sub.babyBuddyUserId);
+    }
+    return readers;
   }
 
   function applyForecastResult(kind: 'feed' | 'nap', window: WindowSpec | null, nowMs: number): void {
@@ -472,21 +482,37 @@ export function createAlerts({
     const mySeq = ++syncSeq[kind];
     const run = async () => {
       const runNow = now();
-      const readerId = hasForecastSubscriber(kind, runNow) ? pickForecastReader(kind, preferredUserId, runNow) : null;
-      if (readerId == null) {
+      const readers = hasForecastSubscriber(kind, runNow) ? forecastReaders(kind, preferredUserId, runNow) : [];
+      if (!readers.length) {
         if (mySeq === syncSeq[kind]) { store.deleteAlertsDueByType(kind); setDirty(kind, false); }
         return;
       }
-      try {
-        const inputs = await readForecastInputsForUser(readerId, kind, runNow);
-        forecastBackoff[kind] = { attempts: 0, nextAt: 0 };
-        if (mySeq !== syncSeq[kind]) return;
-        applyForecastResult(kind, inputs ? evaluateForecastWindow(kind, inputs.entries, now(), inputs.activeTimer) : null, now());
-        setDirty(kind, false);
-      } catch {
-        const attempts = forecastBackoff[kind].attempts + 1;
-        forecastBackoff[kind] = { attempts, nextAt: now() + Math.min(240_000, 60_000 * attempts) };
+      for (const readerId of readers) {
+        const nowCheck = now();
+        const userBlock = readerAuthBackoff.get(`user:${readerId}`);
+        const permBlock = readerAuthBackoff.get(`perm:${readerId}:${kind}`);
+        if ((userBlock && userBlock.nextAt > nowCheck) || (permBlock && permBlock.nextAt > nowCheck)) continue;
+        try {
+          const inputs = await readForecastInputsForUser(readerId, kind, runNow);
+          clearReaderBackoff(readerId, kind);
+          forecastBackoff[kind] = { attempts: 0, nextAt: 0 };
+          if (mySeq !== syncSeq[kind] || !hasForecastSubscriber(kind, now())) return;
+          applyForecastResult(kind, inputs ? evaluateForecastWindow(kind, inputs.entries, now(), inputs.activeTimer) : null, now());
+          setDirty(kind, false);
+          return;
+        } catch (error) {
+          const errStatus = (error as { status?: number })?.status;
+          if (errStatus === 401 || errStatus === 403) {
+            const key = errStatus === 401 ? `user:${readerId}` : `perm:${readerId}:${kind}`;
+            const attempts = (readerAuthBackoff.get(key)?.attempts ?? 0) + 1;
+            readerAuthBackoff.set(key, { attempts, nextAt: now() + Math.min(30 * 60_000, 5 * 60_000 * attempts) });
+            continue;
+          }
+          break;
+        }
       }
+      const attempts = forecastBackoff[kind].attempts + 1;
+      forecastBackoff[kind] = { attempts, nextAt: now() + Math.min(240_000, 60_000 * attempts) };
     };
     forecastChain[kind] = forecastChain[kind].then(run, run).catch(() => {});
     return forecastChain[kind];
@@ -713,7 +739,7 @@ export function createAlerts({
     reconcileAllReminders(nowMs);
     reconcileAllMedicines(nowMs);
     for (const kind of ['feed', 'nap'] as const) {
-      if (hasForecastSubscriber(kind, nowMs)) setDirty(kind, true);
+      if (hasForecastSubscriber(kind, nowMs)) { syncSeq[kind]++; setDirty(kind, true); }
     }
     if (!timer) {
       timer = setInterval(() => { void tick(); }, tickMs);
@@ -746,6 +772,7 @@ export function createAlerts({
   async function onEnroll(session: Session): Promise<void> {
     try {
       const userId = sessionUserId(session);
+      clearReaderBackoff(userId);
       reconcileUserReminders(userId, now());
       for (const kind of ['feed', 'nap'] as const) {
         if (alertEnabled(userId, kind) && hasPermission(userId, kind)) await refreshForecast(kind, userId);
@@ -765,9 +792,12 @@ export function createAlerts({
 
   function unsubscribe(session: Session, body: unknown) {
     sessionUserId(session);
-    const endpoint = isRecord(body) && typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-    if (!endpoint) throw new HttpError(400, 'Enter a push endpoint.');
-    store.deletePushSubscriptionForSession(endpoint, hashSecret(session.sessionId));
+    const raw = isRecord(body) && typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+    if (!raw) throw new HttpError(400, 'Enter a push endpoint.');
+    const canonical = validPushEndpoint(raw);
+    const sessionHash = hashSecret(session.sessionId);
+    store.deletePushSubscriptionForSession(canonical || raw, sessionHash);
+    if (canonical && canonical !== raw) store.deletePushSubscriptionForSession(raw, sessionHash);
     return config(session);
   }
 
@@ -823,6 +853,7 @@ export function createAlerts({
 
   function onWrite(session: Session, operationId: string): void {
     try {
+      clearReaderBackoff(sessionUserId(session));
       const op = store.getOperation(operationId);
       if (!op) return;
       const base = stripResourcePrefix(op.resource);

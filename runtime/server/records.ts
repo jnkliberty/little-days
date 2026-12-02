@@ -41,11 +41,52 @@ function requireOperationId(value: unknown): string {
   return value;
 }
 
+function readOperationFailure(meta: unknown): Record<string, unknown> | null {
+  if (isRecord(meta) && isRecord(meta._failure)) return meta._failure;
+  if (Array.isArray(meta)) {
+    const found = meta.find(item => isRecord(item) && isRecord(item._failure)) as { _failure?: Record<string, unknown> } | undefined;
+    if (found && isRecord(found._failure)) return found._failure;
+  }
+  return null;
+}
+
+function failureFromError(error: unknown, savedIds: string[] = []): Record<string, unknown> {
+  const details = error instanceof HttpError && isRecord(error.details) ? error.details : {};
+  return {
+    error: error instanceof Error ? error.message : 'Save failed.',
+    ...details,
+    ...(savedIds.length ? { savedIds, partial: true } : {}),
+  };
+}
+
+function persistOperationFailure(store: Store, operationId: string, failure: Record<string, unknown>, savedIds: string[] = []): Record<string, unknown> {
+  const current = store.getOperation(operationId);
+  if (current && ['pending', 'finishing'].includes(current.state)) {
+    const nextMeta = Array.isArray(current.metadata)
+      ? [...current.metadata, { _failure: failure }]
+      : { ...(isRecord(current.metadata) ? current.metadata : {}), _failure: failure };
+    store.failOperation(operationId, nextMeta, savedIds[0], savedIds.length ? savedIds : undefined);
+  }
+  return { status: 'failed', operationId, ...failure };
+}
+
+function keepOverlapLocal(store: Store, operationId: string, by: string, write: MappedWrite, event: Record<string, unknown>, childId: number, current: Date): Record<string, unknown> {
+  const { entry, occurredAt } = overlapEntryFromWrite(write, current, by, operationId);
+  const details = { childId, entry, event };
+  try {
+    store.updateUnresolvedOperationMetadata(operationId, { overlapLocal: { kind: 'feeding-overlap', occurredAt, details } });
+    store.saveAppEventResult(operationId, { id: operationId, adult: by, kind: 'feeding-overlap', occurredAt, details }, `app:${operationId}`);
+    return { status: 'saved', id: `app:${operationId}` };
+  } catch { return { status: 'pending', pendingOperation: operationId }; }
+}
+
 function operationResult(operation: Operation): Record<string, unknown> {
   if (operation.state === 'saved') return { status: 'saved', id: operation.babyBuddyIds[0] || operation.babyBuddyId || `app:${operation.id}` };
   if (operation.state === 'cancelled') return { status: 'cancelled', pendingOperation: operation.id };
   if (operation.state === 'failed') {
     if (isRecord(operation.intent) && operation.intent.action === 'split-sleep') return { status: 'failed', operationId: operation.id, error: isRecord(operation.metadata) && operation.metadata.error || 'The split was not saved. Nothing changed. Try again.' };
+    const failure = readOperationFailure(operation.metadata);
+    if (failure) return { status: 'failed', operationId: operation.id, ...failure };
     throw new HttpError(409, 'This save failed. Start a new save after you correct the entry.');
   }
   const metadata = isRecord(operation.metadata) ? operation.metadata : {};
@@ -93,7 +134,7 @@ function rowId(row: unknown): string {
 }
 
 function parseRecordId(value: string): { resource: string; id: string } {
-  const match = /^([a-z-]+):(\d{1,20})$/.exec(value);
+  const match = /^([a-z-]+):([1-9]\d{0,19})$/.exec(value);
   if (!match || !EDITABLE_RESOURCES.has(match[1])) throw new HttpError(400, 'Enter a valid event ID.');
   return { resource: match[1], id: match[2] };
 }
@@ -309,8 +350,10 @@ function recoverLocalEvent(store: Store, session: Session, operation: Operation,
     if (!localRow) {
       const entry = isRecord(local.details.entry) ? { ...local.details.entry, id: `app:${operation.id}`, by } : null;
       if (!entry || typeof local.kind !== 'string' || typeof local.occurredAt !== 'string') return operationResult(operation);
-      store.putAppEvent({ id: operation.id, adult: by, kind: local.kind, occurredAt: local.occurredAt, details: { ...local.details, childId, entry } });
-      store.finishOperation(operation.id, 'saved', `app:${operation.id}`);
+      if (local.kind === 'appointment') requirePermission(store, session, 'children', 'view');
+      requirePermission(store, session, localResource(local.kind), 'view');
+      requirePermission(store, session, localResource(local.kind), 'add');
+      store.saveAppEventResult(operation.id, { id: operation.id, adult: by, kind: local.kind, occurredAt: local.occurredAt, details: { ...local.details, childId, entry } }, `app:${operation.id}`);
       return operationResult(store.getOperation(operation.id)!);
     }
   }
@@ -321,48 +364,83 @@ function recoverLocalEvent(store: Store, session: Session, operation: Operation,
       return operationResult(store.getOperation(operation.id)!);
     }
   }
+  const overlapLocal = isRecord(operation.metadata) && isRecord(operation.metadata.overlapLocal) ? operation.metadata.overlapLocal : null;
+  if (!localRow && overlapLocal && overlapLocal.kind === 'feeding-overlap' && typeof overlapLocal.occurredAt === 'string' && isRecord(overlapLocal.details)) {
+    const details = overlapLocal.details;
+    if (Number(details.childId) === childId && isRecord(details.entry)) {
+      requirePermission(store, session, 'feedings', 'view');
+      requirePermission(store, session, 'feedings', 'add');
+      store.saveAppEventResult(operation.id, { id: operation.id, adult: by, kind: 'feeding-overlap', occurredAt: overlapLocal.occurredAt, details }, `app:${operation.id}`);
+      return operationResult(store.getOperation(operation.id)!);
+    }
+  }
   return null;
 }
 
-async function recoverEventOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<Record<string, unknown>> {
+async function recoverEventOperation(store: Store, sessions: Sessions, session: Session, operation: Operation, current: Date): Promise<Record<string, unknown>> {
   const input = isRecord(operation.requestBody) ? operation.requestBody : {};
+  const intent = isRecord(operation.intent) ? operation.intent : {};
   const config = childConfig(store);
   if (!config) return operationResult(operation);
   const local = recoverLocalEvent(store, session, operation, input, config.id);
   if (local) return local;
   const writes = Array.isArray(input.writes) ? input.writes.filter(isRecord) : [];
-  const metadata = Array.isArray(operation.metadata) ? operation.metadata : [];
-  if (!writes.length || metadata.length !== writes.length) return operationResult(operation);
-  const ids = [...operation.babyBuddyIds];
+  const freshOp = store.getOperation(operation.id) || operation;
+  if (freshOp.state !== 'pending' && freshOp.state !== 'finishing') return operationResult(freshOp);
+  const metadata = Array.isArray(freshOp.metadata) ? [...freshOp.metadata] : [];
+  if (!writes.length || metadata.length !== writes.length) return operationResult(freshOp);
+  if (intent.what === 'visit' || intent.what === 'appointment') requirePermission(store, session, 'children', 'view');
+  for (const resource of [...new Set(writes.map(write => String(write.resource)))]) {
+    requirePermission(store, session, resource, 'view');
+    requirePermission(store, session, resource, 'add');
+  }
+  const ids = [...freshOp.babyBuddyIds];
   for (let index = 0; index < writes.length; index++) {
     const write = writes[index], resource = String(write.resource), prefix = `${resource}:`;
     if (ids.some(id => id.startsWith(prefix))) continue;
     const savedMeta = isRecord(metadata[index]) ? metadata[index] : {};
     const baseline = savedMeta.baselineIds;
-    if (!Array.isArray(baseline) || !isRecord(write.body)) return operationResult(operation);
+    if (!Array.isArray(baseline) || !isRecord(write.body)) return operationResult(store.getOperation(operation.id)!);
     let rows: Record<string, unknown>[];
     try { rows = await allChildRows(sessions, session, resource, config.id, windowQuery(resource, write.body)); }
     catch { return operationResult(store.getOperation(operation.id)!); }
+    const latest = store.getOperation(operation.id);
+    if (!latest || (latest.state !== 'pending' && latest.state !== 'finishing')) return operationResult(latest || freshOp);
     const candidates = rows.filter(row => Number.isSafeInteger(row.id) && childIdOf(row) === config.id && !baseline.includes(String(row.id)) && !store.getEventMetadata(resource, String(row.id)) && matchesWrite(write.body as Record<string, unknown>, row));
     if (candidates.length > 1) return operationResult(store.getOperation(operation.id)!);
     let row: Record<string, unknown>;
     if (candidates.length === 1) row = candidates[0];
     else {
       if (savedMeta.attempted !== false) return operationResult(store.getOperation(operation.id)!);
-      const updated = metadata.map((item, position) => position === index ? { ...savedMeta, attempted: true } : item);
-      store.updateUnresolvedOperationMetadata(operation.id, updated);
+      metadata[index] = { ...savedMeta, attempted: true };
+      store.updateUnresolvedOperationMetadata(operation.id, metadata);
       try {
         const created = await sessions.request(session.sessionId, { resource, method: 'POST', body: write.body });
         if (!isRecord(created) || !Number.isSafeInteger(created.id) || childIdOf(created) !== config.id || !matchesWrite(write.body as Record<string, unknown>, created)) return operationResult(store.getOperation(operation.id)!);
         row = created;
-      } catch { return operationResult(store.getOperation(operation.id)!); }
+      } catch (error) {
+        if (knownFailure(status(error))) {
+          const refusal = await periodRefusal(sessions, session, error, resource, write.body);
+          const rawEvent = isRecord(input.event) ? input.event : {};
+          if (ids.length === 0 && refusal !== error && writes.length === 1 && resource === 'feedings') {
+            return keepOverlapLocal(store, operation.id, operationBy(operation, session.adult), write as MappedWrite, rawEvent, config.id, current);
+          }
+          return persistOperationFailure(store, operation.id, failureFromError(refusal, ids), ids);
+        }
+        return operationResult(store.getOperation(operation.id)!);
+      }
     }
     const linkedId = `${resource}:${row.id}`;
     const { baselineIds: _baselineIds, ...eventMeta } = savedMeta;
-    store.putEventMetadata({ resource, babyBuddyId: String(row.id), adult: operationBy(operation, session.adult), metadata: { ...eventMeta, childId: config.id } });
     ids.push(linkedId);
     const complete = writes.every(candidate => ids.some(id => id.startsWith(`${String(candidate.resource)}:`)));
-    store.finishOperation(operation.id, complete ? 'saved' : 'finishing', linkedId, ids);
+    store.saveEventResult(
+      operation.id,
+      complete ? 'saved' : 'finishing',
+      { resource, babyBuddyId: String(row.id), adult: operationBy(operation, session.adult), metadata: { ...eventMeta, childId: config.id } },
+      linkedId,
+      ids,
+    );
   }
   return operationResult(store.getOperation(operation.id)!);
 }
@@ -374,10 +452,19 @@ async function recoverUpdateOperation(store: Store, sessions: Sessions, session:
   const parsed = parseRecordId(target), write = input.write;
   requirePermission(store, session, parsed.resource, 'view');
   requirePermission(store, session, parsed.resource, 'change');
+  if (isRecord(write.metadata) && write.metadata.appType === 'visit') requirePermission(store, session, 'children', 'view');
+  const existingMeta = store.getEventMetadata(parsed.resource, parsed.id);
+  requireVisitChildPermission(store, session, existingMeta?.metadata);
   let row: unknown;
   try { row = await sessions.request(session.sessionId, { resource: parsed.resource, method: 'GET', id: parsed.id }); }
   catch { return operationResult(operation); }
   if (!isRecord(row) || childIdOf(row) !== config.id || !isRecord(write.body)) return markNeedsReview(store, operation);
+  if (Number.isSafeInteger(row.id)) requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, String(row.id))?.metadata);
+  const hasPhoto = parsed.resource === 'notes' && typeof row.image === 'string' && row.image.trim().length > 0;
+  const removingPhoto = parsed.resource === 'notes' && write.body.image === null;
+  if (hasPhoto || removingPhoto) {
+    if (!existingMeta || existingMeta.adult !== session.adult) throw new HttpError(403, 'Only the adult who added this photo can change it.');
+  }
   if (!matchesWrite(write.body, row)) {
     const before = input.before;
     if (!isRecord(before) || stable(before) !== stable(row)) return markNeedsReview(store, operation);
@@ -385,14 +472,22 @@ async function recoverUpdateOperation(store: Store, sessions: Sessions, session:
     try {
       row = await sessions.request(session.sessionId, { resource: parsed.resource, method: 'PATCH', id: parsed.id, body: write.body });
     } catch (error) {
-      if (knownFailure(status(error))) { store.finishOperation(operation.id, 'failed'); throw await periodRefusal(sessions, session, error, parsed.resource, write.body, `${parsed.resource}:${parsed.id}`); }
+      if (knownFailure(status(error))) {
+        const refusal = await periodRefusal(sessions, session, error, parsed.resource, write.body, `${parsed.resource}:${parsed.id}`);
+        return persistOperationFailure(store, operation.id, failureFromError(refusal));
+      }
       return operationResult(store.getOperation(operation.id)!);
     }
     if (!isRecord(row) || childIdOf(row) !== config.id || !matchesWrite(write.body, row)) return operationResult(store.getOperation(operation.id)!);
   }
   const saved = store.getEventMetadata(parsed.resource, parsed.id);
-  store.putEventMetadata({ resource: parsed.resource, babyBuddyId: parsed.id, adult: operationBy(operation, saved?.adult || session.adult), metadata: { ...appMetadata(write.metadata), childId: config.id } });
-  store.finishOperation(operation.id, 'saved', target);
+  const nextMeta: Record<string, unknown> = { ...appMetadata(write.metadata), childId: config.id };
+  if (parsed.resource === 'notes' && !removingPhoto && isRecord(saved?.metadata)) {
+    if (typeof saved.metadata.photoOperationId === 'string' && typeof nextMeta.photoOperationId !== 'string') nextMeta.photoOperationId = saved.metadata.photoOperationId;
+    if (typeof saved.metadata.photoName === 'string' && !nextMeta.photoName) nextMeta.photoName = saved.metadata.photoName;
+  }
+  const adult = (hasPhoto || removingPhoto) && saved ? saved.adult : operationBy(operation, saved?.adult || session.adult);
+  store.saveEventResult(operation.id, 'saved', { resource: parsed.resource, babyBuddyId: parsed.id, adult, metadata: nextMeta }, target);
   return operationResult(store.getOperation(operation.id)!);
 }
 
@@ -401,9 +496,11 @@ async function recoverDeleteOperation(store: Store, sessions: Sessions, session:
   const parsed = parseRecordId(target), config = childConfig(store);
   requirePermission(store, session, parsed.resource, 'view');
   requirePermission(store, session, parsed.resource, 'delete');
+  requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, parsed.id)?.metadata);
   try {
     const row = await sessions.request(session.sessionId, { resource: parsed.resource, method: 'GET', id: parsed.id });
     if (!isRecord(row) || !config || childIdOf(row) !== config.id) return markNeedsReview(store, operation);
+    if (Number.isSafeInteger(row.id)) requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, String(row.id))?.metadata);
     const metadata = isRecord(operation.metadata) ? operation.metadata : {};
     const retries = Number.isSafeInteger(metadata.retries) ? Number(metadata.retries) : 0;
     if (metadata.attempted === true && retries >= 1) return markNeedsReview(store, operation);
@@ -412,19 +509,17 @@ async function recoverDeleteOperation(store: Store, sessions: Sessions, session:
       await sessions.request(session.sessionId, { resource: parsed.resource, method: 'DELETE', id: parsed.id });
     } catch (error) {
       if (error instanceof HttpError && error.status === 404) {
-        store.deleteEventMetadata(parsed.resource, parsed.id);
-        store.finishOperation(operation.id, 'saved', target);
+        store.deleteEventResult(operation.id, parsed.resource, parsed.id, target);
         return operationResult(store.getOperation(operation.id)!);
       }
+      if (knownFailure(status(error))) return persistOperationFailure(store, operation.id, failureFromError(error));
       return operationResult(store.getOperation(operation.id)!);
     }
-    store.deleteEventMetadata(parsed.resource, parsed.id);
-    store.finishOperation(operation.id, 'saved', target);
+    store.deleteEventResult(operation.id, parsed.resource, parsed.id, target);
     return operationResult(store.getOperation(operation.id)!);
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) {
-      store.deleteEventMetadata(parsed.resource, parsed.id);
-      store.finishOperation(operation.id, 'saved', target);
+      store.deleteEventResult(operation.id, parsed.resource, parsed.id, target);
       return operationResult(store.getOperation(operation.id)!);
     }
     return operationResult(operation);
@@ -448,14 +543,15 @@ async function recoverAppOperation(store: Store, session: Session, operation: Op
     if (Number(details.childId) !== config.id) return markNeedsReview(store, operation);
     const before = isRecord(input.before) ? input.before : null, actual = isRecord(details.entry) ? details.entry : null;
     if (!before || !actual || stable(before) !== stable(actual)) return markNeedsReview(store, operation);
+    if (current.kind === 'appointment') requirePermission(store, session, 'children', 'view');
     requirePermission(store, session, localResource(current.kind), 'view');
     requirePermission(store, session, localResource(current.kind), 'delete');
-    store.deleteAppEvent(key);
-    store.finishOperation(operation.id, 'saved', target);
+    store.deleteAppEventResult(operation.id, key, target);
     return operationResult(store.getOperation(operation.id)!);
   }
   const expected = isRecord(input.entry) ? input.entry : null, actual = isRecord(details.entry) ? details.entry : null;
   if (!current || Number(details.childId) !== config.id || !expected || typeof input.kind !== 'string' || typeof input.occurredAt !== 'string') return markNeedsReview(store, operation);
+  if (current.kind === 'appointment' || input.kind === 'appointment') requirePermission(store, session, 'children', 'view');
   requirePermission(store, session, localResource(current.kind), 'view');
   requirePermission(store, session, localResource(current.kind), 'change');
   if (current && expected && actual && stable(actual) === stable(expected)) {
@@ -464,8 +560,7 @@ async function recoverAppOperation(store: Store, session: Session, operation: Op
   }
   const before = isRecord(input.before) ? input.before : null;
   if (!before || !actual || stable(before) !== stable(actual)) return markNeedsReview(store, operation);
-  store.putAppEvent({ id: key, adult: operationBy(operation, current.adult), kind: input.kind, occurredAt: input.occurredAt, details: { ...details, childId: config.id, entry: expected, event: input.event } });
-  store.finishOperation(operation.id, 'saved', target);
+  store.saveAppEventResult(operation.id, { id: key, adult: operationBy(operation, current.adult), kind: input.kind, occurredAt: input.occurredAt, details: { ...details, childId: config.id, entry: expected, event: input.event } }, target);
   return operationResult(store.getOperation(operation.id)!);
 }
 
@@ -535,14 +630,14 @@ function mappedResource(mapped: MappedEvent): string {
   return mapped.writes.length ? [...new Set(mapped.writes.map(item => item.resource))].join('+') : `app:${mapped.local?.kind || 'event'}`;
 }
 
-function toLocalEntry(event: Record<string, unknown>, now: Date, adult: string, id: string): Record<string, unknown> {
-  const type = event.type === 'other' ? 'other' : String(event.type);
-  const what = event.what;
-  const time = event.start ?? event.time ?? event.t;
-  const t = typeof time === 'number' ? time : relativeMinutes(String(time), now);
-  // The browser sends minutes as `duration`; the timeline reads `dur`, so an overlap-kept feed would lose its length.
-  const dur = event.dur ?? (typeof event.duration === 'number' ? event.duration : undefined);
-  return { ...event, type, ...(what ? { what } : {}), ...(dur !== undefined ? { dur } : {}), t, id: `app:${id}`, by: adult };
+function overlapEntryFromWrite(write: MappedWrite, now: Date, adult: string, id: string): { entry: Record<string, unknown>; occurredAt: string } {
+  const occurredAt = String(write.body.start);
+  const mapped = mapBabyBuddyRecord('feedings', { id: 0, ...write.body }, { ...write.metadata, adult }, now, adult);
+  const entry: Record<string, unknown> = { ...mapped, id: `app:${id}`, by: adult };
+  if (entry.type === 'feed' || entry.type === 'bottle') {
+    entry.sid = typeof write.metadata.sessionId === 'string' ? write.metadata.sessionId : `app:${id}`;
+  }
+  return { entry, occurredAt };
 }
 
 function isOverlap(error: unknown): boolean {
@@ -648,6 +743,16 @@ async function recoverSplit(store: Store, sessions: Sessions, session: Session, 
 
 export function createRecords({ store, sessions, now = () => new Date() }: { store: Store; sessions: Sessions; now?: () => Date }) {
   const activeChildSetups = new Set<string>();
+  const inFlight = new Map<string, Promise<Record<string, unknown>>>();
+  function withOpLock(id: string, task: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+    const running = inFlight.get(id);
+    if (running) return running;
+    const promise = Promise.resolve().then(task).finally(() => {
+      if (inFlight.get(id) === promise) inFlight.delete(id);
+    });
+    inFlight.set(id, promise);
+    return promise;
+  }
   function loggedBy(event: Record<string, unknown>, fallback: string): string {
     if (!Object.hasOwn(event, 'by')) return fallback;
     if (typeof event.by !== 'string' || !sessions.people?.().includes(event.by)) throw new HttpError(400, 'Choose who logged this.');
@@ -667,16 +772,28 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       return { ...operationResult(saved), ...(childOperation ? { operationId: id } : {}) };
     }
     if (childOperation && activeChildSetups.has(id)) return { status: 'pending', pendingOperation: id, operationId: id };
-    const intent = isRecord(saved.intent) ? saved.intent : {};
-    try {
-      if (intent.action === 'create-child') return await recoverChildOperation(store, sessions, session, saved);
-      if (intent.action === 'create-event') return await recoverEventOperation(store, sessions, session, saved);
-      if (intent.action === 'split-sleep') return await recoverSplit(store, sessions, session, saved, now());
-      if (saved.resource === 'update-app-event' || saved.resource === 'delete-app-event') return await recoverAppOperation(store, session, saved);
-      if (saved.resource.startsWith('update:')) return await recoverUpdateOperation(store, sessions, session, saved);
-      if (saved.resource.startsWith('delete:')) return await recoverDeleteOperation(store, sessions, session, saved);
-      return operationResult(saved);
-    } catch { return { ...operationResult(store.getOperation(id) || saved), ...(childOperation ? { operationId: id } : {}) }; }
+    const running = inFlight.get(id);
+    if (running) return running;
+    return withOpLock(id, async () => {
+      const latest = store.getOperation(id) || saved;
+      if (latest.state !== 'pending' && latest.state !== 'finishing') {
+        if (childOperation && latest.state === 'failed') return { status: 'failed', operationId: id, error: 'Child setup failed. Start a new setup.' };
+        return { ...operationResult(latest), ...(childOperation ? { operationId: id } : {}) };
+      }
+      const intent = isRecord(latest.intent) ? latest.intent : {};
+      try {
+        if (intent.action === 'create-child') return await recoverChildOperation(store, sessions, session, latest);
+        if (intent.action === 'create-event') return await recoverEventOperation(store, sessions, session, latest, now());
+        if (intent.action === 'split-sleep') return await recoverSplit(store, sessions, session, latest, now());
+        if (latest.resource === 'update-app-event' || latest.resource === 'delete-app-event') return await recoverAppOperation(store, session, latest);
+        if (latest.resource.startsWith('update:')) return await recoverUpdateOperation(store, sessions, session, latest);
+        if (latest.resource.startsWith('delete:')) return await recoverDeleteOperation(store, sessions, session, latest);
+        return operationResult(latest);
+      } catch (error) {
+        if (error instanceof HttpError && knownFailure(error.status)) throw error;
+        return { ...operationResult(store.getOperation(id) || latest), ...(childOperation ? { operationId: id } : {}) };
+      }
+    });
   }
   async function growth(session: Session) {
     requirePermission(store, session, 'children', 'view');
@@ -834,10 +951,15 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     if (!config) throw new HttpError(409, 'Set up the child before saving events.');
     if (event.what === 'appointment' || event.what === 'visit') requirePermission(store, session, 'children', 'view');
     const current = now(), mapped = mapEvent(event, config.id, current, unitContract(store));
-    if (event.type === 'growth' && event.recumbent === true && mapped.writes.some(item => item.resource === 'weight')) {
-      for (const item of mapped.writes.filter(item => item.resource === 'height' || item.resource === 'weight')) {
-        item.metadata.growthPair = operationId;
-        item.metadata.recumbent = item.resource === 'height';
+    if (event.type === 'growth' && event.recumbent === true) {
+      const pairId = typeof event.growthPair === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.growthPair)
+        ? event.growthPair
+        : (mapped.writes.some(item => item.resource === 'weight') ? operationId : null);
+      if (pairId) {
+        for (const item of mapped.writes.filter(item => item.resource === 'height' || item.resource === 'weight')) {
+          item.metadata.growthPair = pairId;
+          item.metadata.recumbent = item.resource === 'height';
+        }
       }
     }
     const by = loggedBy(event, owner), body = { event, writes: mapped.writes, local: mapped.local || null, by };
@@ -863,12 +985,11 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     if (mapped.local) {
       const entry = { ...mapped.local.details.entry as Record<string, unknown>, id: `app:${operationId}`, by };
       try {
-        store.putAppEvent({ id: operationId, adult: by, kind: mapped.local.kind, occurredAt: mapped.local.occurredAt, details: { ...mapped.local.details, childId: config.id, entry } });
-        store.finishOperation(operationId, 'saved', `app:${operationId}`);
+        store.saveAppEventResult(operationId, { id: operationId, adult: by, kind: mapped.local.kind, occurredAt: mapped.local.occurredAt, details: { ...mapped.local.details, childId: config.id, entry } }, `app:${operationId}`);
         return { status: 'saved', id: `app:${operationId}` };
       } catch { return { status: 'pending', pendingOperation: operationId }; }
     }
-    return saveMapped(session, operationId, mapped, event, config.id, current);
+    return withOpLock(operationId, () => saveMapped(session, operationId, mapped, event, config.id, current));
   }
 
   async function updateLocalEvent(session: Session, id: string, operationId: string, event: Record<string, unknown>, childId: number) {
@@ -881,16 +1002,16 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       const current = now(), mapped = mapEvent(event, childId, current, unitContract(store));
       const overlapEdit = currentLocal.kind === 'feeding-overlap' && canKeepOverlapLocal(mapped);
       if ((!mapped.local && !overlapEdit) || (mapped.writes.length && !overlapEdit)) throw new HttpError(409, 'This event cannot be changed into that type.');
-      const newEntry = mapped.local?.details.entry as Record<string, unknown> | undefined;
-      const entry = { ...(newEntry || toLocalEntry(event, current, by, key)), id, by };
+      const overlap = overlapEdit ? overlapEntryFromWrite(mapped.writes[0], current, by, key) : null;
+      const newEntry = (mapped.local?.details.entry as Record<string, unknown> | undefined) || overlap?.entry;
+      const entry = { ...(newEntry || {}), id, by };
       if (currentLocal.kind === 'feeding-overlap' && isRecord(details.entry) && details.entry.sid) entry.sid = details.entry.sid;
-      const occurredAt = mapped.local?.occurredAt || eventTimestamp(event, current);
+      const occurredAt = mapped.local?.occurredAt || overlap?.occurredAt || eventTimestamp(event, current);
       const requestBody = { id, event, entry, before: details.entry, childId, kind: currentLocal.kind === 'feeding-overlap' ? currentLocal.kind : mapped.local?.kind || currentLocal.kind, occurredAt, by };
       const record = begin(store, { id: operationId, adult: session.adult, resource: 'update-app-event', intent: { action: 'update', target: id }, requestBody, metadata: {} });
       if (!record.created) return operationResult(record.operation);
       try {
-        store.putAppEvent({ id: key, adult: by, kind: requestBody.kind, occurredAt, details: { ...details, childId, entry, event } });
-        store.finishOperation(operationId, 'saved', id);
+        store.saveAppEventResult(operationId, { id: key, adult: by, kind: requestBody.kind, occurredAt, details: { ...details, childId, entry, event } }, id);
         return { status: 'saved', id };
       } catch { return { status: 'pending', pendingOperation: operationId }; }
   }
@@ -899,14 +1020,28 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     const parsed = parseRecordId(id);
     requirePermission(store, session, parsed.resource, 'view');
     requirePermission(store, session, parsed.resource, 'change');
+    const metadata = store.getEventMetadata(parsed.resource, parsed.id);
     if (event.what === 'visit') requirePermission(store, session, 'children', 'view');
+    requireVisitChildPermission(store, session, metadata?.metadata);
     const currentRow = await request(session, { resource: parsed.resource, method: 'GET', id: parsed.id });
     if (!isRecord(currentRow) || childIdOf(currentRow) !== childId) throw new HttpError(404, 'Event not found.');
+    if (Number.isSafeInteger(currentRow.id)) requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, String(currentRow.id))?.metadata);
     const mapped = mapEvent(event, childId, now(), unitContract(store));
     if (mapped.local || mapped.writes.length !== 1 || mapped.writes[0].resource !== parsed.resource) throw new HttpError(409, 'This event cannot be changed into that type.');
     if (event.removePhoto === true && parsed.resource !== 'notes') throw new HttpError(400, 'Only a note photo can be removed.');
+    const hasPhoto = parsed.resource === 'notes' && typeof currentRow.image === 'string' && currentRow.image.trim().length > 0;
+    const photoProtected = parsed.resource === 'notes' && (hasPhoto || event.removePhoto === true);
+    if (photoProtected) {
+      if (!metadata || metadata.adult !== session.adult) throw new HttpError(403, 'Only the adult who added this photo can change it.');
+      if (Object.hasOwn(event, 'by') && event.by != null && loggedBy(event, metadata.adult) !== metadata.adult) throw new HttpError(403, 'Only the adult who added this photo can change it.');
+    }
     const write = event.removePhoto === true ? { ...mapped.writes[0], body: { ...mapped.writes[0].body, image: null } } : mapped.writes[0];
-    const metadata = store.getEventMetadata(parsed.resource, parsed.id), by = loggedBy(event, metadata?.adult || session.adult), requestBody = { id, event, write, before: currentRow, by };
+    const by = photoProtected && metadata ? metadata.adult : loggedBy(event, metadata?.adult || session.adult);
+    if (parsed.resource === 'notes' && hasPhoto && event.removePhoto !== true && isRecord(metadata?.metadata)) {
+      if (typeof metadata.metadata.photoOperationId === 'string') write.metadata.photoOperationId = metadata.metadata.photoOperationId;
+      if (typeof metadata.metadata.photoName === 'string' && !write.metadata.photoName) write.metadata.photoName = metadata.metadata.photoName;
+    }
+    const requestBody = { id, event, write, before: currentRow, by };
     // Editing one part must not split a feeding session in the counts.
     if (parsed.resource === 'feedings' && isRecord(metadata?.metadata) && metadata.metadata.sessionId) write.metadata.sessionId = metadata.metadata.sessionId;
     if (event.type === 'med' && !Object.hasOwn(event, 'next') && isRecord(metadata?.metadata) && metadata.metadata.nextDoseHours != null) {
@@ -917,19 +1052,20 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       write.metadata.recumbent = metadata.metadata.recumbent === true;
     }
     const record = begin(store, { id: operationId, adult: session.adult, resource: `update:${parsed.resource}`, intent: { action: 'update', target: id }, requestBody, metadata: { attempted: false } });
-    if (!record.created) return operationResult(record.operation);
+    if (!record.created) return operation(session, operationId);
     if (['sleep', 'feed', 'bottle', 'pump'].includes(String(event.type)) && Object.hasOwn(event, 'expected')) checkExpected(store, record.operation, event.expected, currentRow);
-    try {
-      writeMetadata(store, record.operation, { attempted: true });
-      const saved = await request(session, { resource: parsed.resource, method: 'PATCH', id: parsed.id, body: write.body });
-      if (!isRecord(saved) || childIdOf(saved) !== childId || !matchesWrite(write.body, saved)) return { status: 'pending', pendingOperation: operationId };
-      store.putEventMetadata({ resource: parsed.resource, babyBuddyId: parsed.id, adult: by, metadata: { ...write.metadata, childId } });
-      store.finishOperation(operationId, 'saved', id);
-      return { status: 'saved', id };
-    } catch (error) {
-      if (knownFailure(status(error))) { store.finishOperation(operationId, 'failed'); throw await periodRefusal(sessions, session, error, parsed.resource, write.body, id); }
-      return { status: 'pending', pendingOperation: operationId };
-    }
+    return withOpLock(operationId, async () => {
+      try {
+        writeMetadata(store, record.operation, { attempted: true });
+        const saved = await request(session, { resource: parsed.resource, method: 'PATCH', id: parsed.id, body: write.body });
+        if (!isRecord(saved) || childIdOf(saved) !== childId || !matchesWrite(write.body, saved)) return { status: 'pending', pendingOperation: operationId };
+        store.saveEventResult(operationId, 'saved', { resource: parsed.resource, babyBuddyId: parsed.id, adult: by, metadata: { ...write.metadata, childId } }, id);
+        return { status: 'saved', id };
+      } catch (error) {
+        if (knownFailure(status(error))) { store.finishOperation(operationId, 'failed'); throw await periodRefusal(sessions, session, error, parsed.resource, write.body, id); }
+        return { status: 'pending', pendingOperation: operationId };
+      }
+    });
   }
 
   async function splitEvent(session: Session, id: string, payload: { operationId: string; split?: Record<string, unknown> }) {
@@ -954,9 +1090,9 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     const baselineIds = (await allChildRows(sessions, session, 'sleep', config.id, windowQuery('sleep', write.body))).map(row => String(row.id));
     const adult = store.getEventMetadata('sleep', parsed.id)?.adult || session.adult;
     const record = begin(store, { id: operationId, adult: session.adult, resource: 'split:sleep', intent: { action: 'split-sleep', target: id }, requestBody: { id, split, before, write, baselineIds, adult }, metadata: {} });
-    if (!record.created) return operationResult(record.operation);
+    if (!record.created) return operation(session, operationId);
     checkExpected(store, record.operation, split.expected, before);
-    return sendSplit(session, record.operation);
+    return withOpLock(operationId, () => sendSplit(session, record.operation));
   }
 
   async function sendSplit(session: Session, operation: Operation): Promise<Record<string, unknown>> {
@@ -1016,34 +1152,36 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       if (!record.created) return operationResult(record.operation);
       const key = id.slice(4), currentLocal = store.getAppEvent(key), details = currentLocal && isRecord(currentLocal.details) ? currentLocal.details : {};
       if (!currentLocal || Number(details.childId) !== config.id) { store.finishOperation(operationId, 'failed'); throw new HttpError(404, 'Event not found.'); }
-      try { store.deleteAppEvent(key); store.finishOperation(operationId, 'saved', id); return { status: 'saved', id }; }
+      try { store.deleteAppEventResult(operationId, key, id); return { status: 'saved', id }; }
       catch { return { status: 'pending', pendingOperation: operationId }; }
     }
     const parsed = parseRecordId(id);
     requirePermission(store, session, parsed.resource, 'view');
     requirePermission(store, session, parsed.resource, 'delete');
+    requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, parsed.id)?.metadata);
     const record = begin(store, { id: operationId, adult: session.adult, resource: `delete:${parsed.resource}`, intent: { action: 'delete', target: id }, requestBody: { id }, metadata: { attempted: false, retries: 0 } });
-    if (!record.created) return operationResult(record.operation);
-    let sentDelete = false;
-    try {
-      const row = await request(session, { resource: parsed.resource, method: 'GET', id: parsed.id });
-      if (!isRecord(row) || childIdOf(row) !== config.id) { store.finishOperation(operationId, 'failed'); throw new HttpError(404, 'Event not found.'); }
-      requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, parsed.id)?.metadata);
-      writeMetadata(store, record.operation, { attempted: true, retries: 0 });
-      sentDelete = true;
-      await request(session, { resource: parsed.resource, method: 'DELETE', id: parsed.id });
-      store.deleteEventMetadata(parsed.resource, parsed.id);
-      store.finishOperation(operationId, 'saved', id);
-      return { status: 'saved', id };
-    } catch (error) {
-      if (error instanceof HttpError && error.status === 404) {
-        if (sentDelete) { store.deleteEventMetadata(parsed.resource, parsed.id); store.finishOperation(operationId, 'saved', id); return { status: 'saved', id }; }
-        store.finishOperation(operationId, 'failed');
-        throw error;
+    if (!record.created) return operation(session, operationId);
+    return withOpLock(operationId, async () => {
+      let sentDelete = false;
+      try {
+        const row = await request(session, { resource: parsed.resource, method: 'GET', id: parsed.id });
+        if (!isRecord(row) || childIdOf(row) !== config.id) { store.finishOperation(operationId, 'failed'); throw new HttpError(404, 'Event not found.'); }
+        requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, Number.isSafeInteger(row.id) ? String(row.id) : parsed.id)?.metadata);
+        writeMetadata(store, record.operation, { attempted: true, retries: 0 });
+        sentDelete = true;
+        await request(session, { resource: parsed.resource, method: 'DELETE', id: parsed.id });
+        store.deleteEventResult(operationId, parsed.resource, parsed.id, id);
+        return { status: 'saved', id };
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) {
+          if (sentDelete) { store.deleteEventResult(operationId, parsed.resource, parsed.id, id); return { status: 'saved', id }; }
+          store.finishOperation(operationId, 'failed');
+          throw error;
+        }
+        if (knownFailure(status(error))) { store.finishOperation(operationId, 'failed'); throw error; }
+        return { status: 'pending', pendingOperation: operationId };
       }
-      if (knownFailure(status(error))) { store.finishOperation(operationId, 'failed'); throw error; }
-      return { status: 'pending', pendingOperation: operationId };
-    }
+    });
   }
 
   async function saveMapped(session: Session, operationId: string, mapped: MappedEvent, event: Record<string, unknown>, childId: number, current: Date) {
@@ -1058,13 +1196,13 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       store.updateUnresolvedOperationMetadata(operationId, metadata.map((value, position) => position === index ? { ...savedMeta, attempted: true } : value));
       try { row = await request(session, { resource: item.resource, method: 'POST', body: item.body }); }
       catch (error) {
-        if (knownFailure(status(error)) && ids.length === 0) {
+        if (knownFailure(status(error))) {
           const refusal = await periodRefusal(sessions, session, error, item.resource, item.body);
-          if (refusal !== error && canKeepOverlapLocal(mapped)) return overlapFallback(session, operationId, event, childId, current);
+          if (ids.length === 0 && refusal !== error && canKeepOverlapLocal(mapped)) return overlapFallback(session, operationId, item, event, childId, current);
+          if (ids.length > 0) return persistOperationFailure(store, operationId, failureFromError(refusal, ids), ids);
           store.finishOperation(operationId, 'failed');
           throw refusal;
         }
-        if (knownFailure(status(error)) && ids.length > 0) store.finishOperation(operationId, 'finishing', undefined, ids);
         return { status: 'pending', pendingOperation: operationId };
       }
       let id: string;
@@ -1073,20 +1211,15 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       const linkedId = `${item.resource}:${id}`;
       ids.push(linkedId);
       try {
-        store.putEventMetadata({ resource: item.resource, babyBuddyId: id, adult: by, metadata: { ...item.metadata, childId } });
-        store.finishOperation(operationId, index === mapped.writes.length - 1 ? 'saved' : 'finishing', linkedId, ids);
+        store.saveEventResult(operationId, index === mapped.writes.length - 1 ? 'saved' : 'finishing', { resource: item.resource, babyBuddyId: id, adult: by, metadata: { ...item.metadata, childId } }, linkedId, ids);
       } catch { return { status: 'pending', pendingOperation: operationId }; }
     }
     return { status: 'saved', id: ids[0] };
   }
 
-  async function overlapFallback(session: Session, operationId: string, event: Record<string, unknown>, childId: number, current: Date) {
-    const by = operationBy(store.getOperation(operationId)!, session.adult), entry = toLocalEntry(event, current, by, operationId);
-    try {
-      store.putAppEvent({ id: operationId, adult: by, kind: 'feeding-overlap', occurredAt: eventTimestamp(event, current), details: { childId, entry, event } });
-      store.finishOperation(operationId, 'saved', `app:${operationId}`);
-      return { status: 'saved', id: `app:${operationId}` };
-    } catch { return { status: 'pending', pendingOperation: operationId }; }
+  async function overlapFallback(session: Session, operationId: string, write: MappedWrite, event: Record<string, unknown>, childId: number, current: Date) {
+    const by = operationBy(store.getOperation(operationId)!, session.adult);
+    return keepOverlapLocal(store, operationId, by, write, event, childId, current);
   }
 
   return { state, growth, foods, createChild, createEvent, updateEvent, splitEvent, deleteEvent, operation };

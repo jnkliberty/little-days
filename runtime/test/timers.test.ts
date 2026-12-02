@@ -852,3 +852,156 @@ test('a Stop that waits for the sleep lookup acts on what other phones did meanw
     await assert.rejects(late, (e: any) => e.status === 409 && /already being stopped/.test(e.message));
   } finally { g.store.close(); }
 });
+
+test('H11: switchSide failing on the next timer with 4xx does not permanently deadlock household feed timers', async () => {
+  const store = openStore(':memory:');
+  store.createSession({ sessionId: adultA.sessionId, csrfToken: adultA.csrfToken, adult: adultA.adult, babyBuddyUserId: 17, expiresAt: fixed + 600_000 });
+  store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  store.putSetting('user:17', 'timerDeletePermission', true);
+  store.putSetting('user:17', 'permissions', ['core.change_timer']);
+  let now = fixed;
+  let nextId = 1;
+  let failNextPost = false;
+  const rows: Record<string, unknown>[] = [];
+  const sessions = {
+    async request(_sid: string, req: { resource: string; method: string; id?: string | number; body?: Record<string, unknown> }) {
+      if (req.resource === 'timers' && req.method === 'GET') return rows.map(r => ({ ...r }));
+      if (req.resource === 'timers' && req.method === 'POST') {
+        if (failNextPost) throw new HttpError(400, 'Upstream refused next timer.');
+        const row = { id: nextId++, user: 17, active: true, ...req.body };
+        rows.push(row);
+        return row;
+      }
+      if (req.resource === 'timers' && req.method === 'DELETE') {
+        const idx = rows.findIndex(r => String(r.id) === String(req.id));
+        if (idx >= 0) rows.splice(idx, 1);
+        return {};
+      }
+      return [];
+    },
+  };
+  const records = { createEvent: async () => ({ status: 'saved', id: 'feedings:41' }) };
+  const timers = createTimers({ store, sessions, records, now: () => now });
+  try {
+    const first = await timers.start(adultA, { operationId: opId(931), kind: 'feed', side: 'L' });
+    now += 30_000;
+    const sw = await timers.switchSide(adultA, String(first.timerId), { operationId: opId(932), side: 'R' });
+    now += 10_001;
+    failNextPost = true;
+    const done = await timers.operation(adultA, sw.operationId);
+    assert.equal(done.status, 'saved');
+    assert.equal(done.nextTimerFailed, true);
+    // Repeated status reads must preserve nextTimerFailed
+    const repeat = await timers.operation(adultA, sw.operationId);
+    assert.equal(repeat.status, 'saved');
+    assert.equal(repeat.nextTimerFailed, true);
+    failNextPost = false;
+    const fresh = await timers.start(adultA, { operationId: opId(933), kind: 'feed', side: 'R' });
+    assert.equal(fresh.status, 'saved');
+
+    // Ambiguous start past START_EXPIRY must expire with reconciliation wording, not "did not start"
+    const ambigId = opId(934);
+    const createdAt = now;
+    rows.push(
+      { id: 88, user: 17, active: true, child: 7, start: new Date(createdAt).toISOString(), name: 'Little Days' },
+      { id: 89, user: 17, active: true, child: 7, start: new Date(createdAt).toISOString(), name: 'Little Days' },
+    );
+    store.beginOperation({
+      id: ambigId, adult: adultA.adult, resource: 'timers',
+      intent: { action: 'start', metadata: { kind: 'sleep', nap: true } },
+      requestBody: { child: 7, start: new Date(createdAt).toISOString(), name: 'Little Days' },
+      metadata: { action: 'start', attempted: true, userId: 17, kind: 'sleep', nap: true },
+    });
+    now = store.getOperation(ambigId)!.createdAt + 11 * 60_000;
+    const expired = await timers.operation(adultA, ambigId);
+    assert.equal(expired.status, 'failed');
+    assert.match(String(expired.error), /More than one matching timer/i);
+
+    // Recovered sleep entry returning status:'failed' with sleep_overlap must release the timer stop with overlap details
+    const overlapRecords = {
+      createEvent: async () => ({
+        status: 'failed',
+        error: 'Overlaps an existing sleep.',
+        code: 'sleep_overlap',
+        conflicts: [{ start: '2026-10-25T13:00:00.000Z', end: '2026-10-25T14:00:00.000Z' }],
+      }),
+    };
+    const overlapTimers = createTimers({ store, sessions, records: overlapRecords, now: () => now });
+    rows.length = 0;
+    const sTimer = await overlapTimers.start(adultA, { operationId: opId(935), kind: 'sleep', nap: true });
+    now += 30_000;
+    const stopped = await overlapTimers.stop(adultA, String(sTimer.timerId), { operationId: opId(936) });
+    now += 10_001;
+    const failedStop = await overlapTimers.operation(adultA, stopped.operationId);
+    assert.equal(failedStop.status, 'failed');
+    assert.equal(failedStop.code, 'sleep_overlap');
+    assert.ok(Array.isArray(failedStop.conflicts) && failedStop.conflicts.length === 1);
+  } finally { store.close(); }
+});
+
+test('H13: discard beating an in-flight stop rejects the stop instead of creating a ghost event, and concurrent starts create only one timer', async () => {
+  const store = openStore(':memory:');
+  store.createSession({ sessionId: adultA.sessionId, csrfToken: adultA.csrfToken, adult: adultA.adult, babyBuddyUserId: 17, expiresAt: fixed + 600_000 });
+  store.createSession({ sessionId: adultB.sessionId, csrfToken: adultB.csrfToken, adult: adultB.adult, babyBuddyUserId: 18, expiresAt: fixed + 600_000 });
+  store.putSetting('app', 'child', { id: 7, slug: 'ada' });
+  store.putSetting('user:17', 'timerDeletePermission', true);
+  store.putSetting('user:18', 'timerDeletePermission', true);
+  let now = fixed;
+  let nextId = 1;
+  let holdSecondList: (() => void) | null = null;
+  let listCount = 0;
+  const rows: Record<string, unknown>[] = [];
+  const events: unknown[] = [];
+  const sessions = {
+    async request(_sid: string, req: { resource: string; method: string; id?: string | number; body?: Record<string, unknown> }) {
+      if (req.resource === 'timers' && req.method === 'GET') {
+        listCount++;
+        const snapshot = rows.map(r => ({ ...r }));
+        if (holdSecondList && listCount === 2) {
+          await new Promise<void>(resolve => { holdSecondList = resolve; });
+        }
+        return snapshot;
+      }
+      if (req.resource === 'timers' && req.method === 'POST') {
+        await new Promise(resolve => setTimeout(resolve, 10));
+        const row = { id: nextId++, user: 17, active: true, ...req.body };
+        rows.push(row);
+        return row;
+      }
+      if (req.resource === 'timers' && req.method === 'DELETE') {
+        const idx = rows.findIndex(r => String(r.id) === String(req.id));
+        if (idx < 0) throw new HttpError(404, 'Gone');
+        rows.splice(idx, 1);
+        return {};
+      }
+      return [];
+    },
+  };
+  const records = { createEvent: async (_s: unknown, p: unknown) => { events.push(p); return { status: 'saved', id: 'feedings:99' }; } };
+  const timers = createTimers({ store, sessions, records, now: () => now });
+  try {
+    // 1. Concurrent async starts must create at most 1 timer
+    const [s1, s2] = await Promise.allSettled([
+      timers.start(adultA, { operationId: opId(941), kind: 'feed', side: 'L' }),
+      timers.start(adultB, { operationId: opId(942), kind: 'feed', side: 'R' }),
+    ]);
+    assert.equal([s1, s2].filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal(rows.length, 1);
+    const tid = String(rows[0].id);
+
+    // 2. Discard completes while Phone B's stop awaits listTimers -> Phone B must be rejected with 409
+    now += 30_000;
+    listCount = 1;
+    let release!: () => void;
+    holdSecondList = () => {};
+    const pendingStop = timers.stop(adultB, tid, { operationId: opId(943), confirmOther: true });
+    await tick();
+    release = holdSecondList!;
+    holdSecondList = null;
+    const disc = await timers.discard(adultA, tid, { operationId: opId(944) });
+    assert.equal(disc.status, 'saved');
+    release();
+    await assert.rejects(pendingStop, (e: any) => e instanceof HttpError && e.status === 409);
+    assert.equal(events.length, 0);
+  } finally { store.close(); }
+});

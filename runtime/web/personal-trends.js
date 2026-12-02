@@ -265,20 +265,31 @@ globalThis.LittleDaysPersonalTrends = (() => {
       const bottlesN = currentBottles.length, missing = currentBottles.filter(entry => !hasAmount(entry)).length;
       // The headline counts every bottle, measured or not; the mL total and yesterday stay in the body sentence (owner, 2026-11-19).
       // Spanish "7 biberones · 2 al pecho" wraps at 320 px, so in Spanish the nursing count moves to the note, beside its dot.
+      const bmBottles = currentBottles.filter(entry => entry.milk === 'breast').length;
+      const fmBottles = currentBottles.filter(entry => entry.milk === 'formula').length;
+      const milkNote = bmBottles && fmBottles
+        ? text(`${bmBottles} breast milk, ${fmBottles} formula.`, `${bmBottles} leche materna, ${fmBottles} fórmula.`)
+        : bmBottles === bottlesN && bmBottles > 0
+          ? text('Breast milk.', 'Leche materna.')
+          : fmBottles === bottlesN && fmBottles > 0
+            ? text('Formula.', 'Fórmula.')
+            : '';
+      const milkSentence = milkNote ? ` ${milkNote}` : '';
       const headline = [text(`${bottlesN} ${bottlesN === 1 ? 'bottle' : 'bottles'}`, `${bottlesN} ${bottlesN === 1 ? 'biberón' : 'biberones'}`),
         count && text(`${count} nursing`, '')].filter(Boolean).join(' · ');
       const notes = [
         count && text('Nursing.', `${count} al pecho.`),
+        milkNote,
         missing && text(`${missing} ${missing === 1 ? 'bottle has' : 'bottles have'} no amount.`, `${missing} ${missing === 1 ? 'biberón' : 'biberones'} sin cantidad.`),
       ].filter(Boolean);
       // The bar numbers are bare, so the title names the unit (owner review, 2026-11-19).
       const unit = units === 'us' ? 'oz' : 'mL';
-      add('bottles', 'breakdown', text(`Bottle volumes, ${unit}`, `Biberones, ${unit}`), current + past + nurseNote,
+      add('bottles', 'breakdown', text(`Bottle volumes, ${unit}`, `Biberones, ${unit}`), current + milkSentence + past + nurseNote,
         [...currentBottles, ...(comparing ? priorBottles : []), ...nursing.flat()],
         {headline, note:notes.join(' '), noteMark:count ? 'nurse' : '',
           viz:{kind:'timeline', now:nowMinutes,
             marks:[
-            ...currentBottles.map(entry => ({t:entry.t, ml:hasAmount(entry) ? entry.ml : null, shown:hasAmount(entry) ? volumeNumber(entry.ml) : '?'})),
+            ...currentBottles.map(entry => ({t:entry.t, ml:hasAmount(entry) ? entry.ml : null, milk:entry.milk || null, shown:hasAmount(entry) ? volumeNumber(entry.ml) : '?'})),
             ...nursing.map(group => group.find(entry => entry.type === 'feed')).filter(Boolean).map(entry => ({t:entry.t, nurse:true}))]}});
     }
 

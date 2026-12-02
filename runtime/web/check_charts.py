@@ -200,7 +200,7 @@ def audit_glance(page, state):
         check(f'G1 {lang} three icon rows with the daily averages', strong == want, strong)
         subs = [[s.replace(' ', ' ') for s in li.locator('.sub').all_text_contents()] for li in page.locator('[data-chart="glance"] li').all()]
         gap = 'Usual gap 1 h' if lang == 'en' else 'Intervalo habitual 1 h'
-        bottle = '100 mL from the bottle' if lang == 'en' else '100 mL de biberón'
+        bottle = '100 mL breast milk (bottle)' if lang == 'en' else '100 mL leche materna (biberón)'
         check(f'G2 {lang} the feed row has the bottle ml, then the usual gap (the middle gap between feed starts in the 7 full days); the others keep their one line',
               subs[0] == [bottle, gap] and subs[1] == [('Longest sleep 8 h' if lang == 'en' else 'Sueño más largo 8 h')] and subs[2] == [('Diapers' if lang == 'en' else 'Pañales')], subs)
         check(f'G2 {lang} the usual gap line is the one marked R2', page.locator('[data-chart="glance"] [data-r="R2"]').count() == 1
@@ -211,8 +211,9 @@ def audit_glance(page, state):
     page.evaluate("()=>{S.lang='en';S.entries.push({id:'one-long',type:'sleep',t:-4*1440+30,dur:700});render()}")
     longest = page.locator('[data-chart="glance"] li').nth(1).locator('.sub').inner_text().replace('\u00a0', ' ')
     check('G5 the longest sleep is the one longest sleep in the 7 full days, not an average of the daily longest', longest == 'Longest sleep 11 h 40 min', longest)
+    glance_text = page.locator('[data-chart="glance"]').inner_text()
     check('G4 no bottle record leaves out the bottle ml line, and the usual gap stays or goes with the feeds',
-          'from the bottle' not in page.locator('[data-chart="glance"]').inner_text())
+          'from the bottle' not in glance_text and 'breast milk (bottle)' not in glance_text)
 
 
 def audit_layout(page, language, theme):
@@ -258,29 +259,56 @@ def audit_themes(page, state):
 
 
 def audit_marks(page, state):
-    """The marks keep the DESIGN.md colors in day and night, and each series has a second cue: a dot for Breast, a diamond for Bottle, a bar for sleep."""
+    """The marks keep the DESIGN.md colors in day and night, and each series has a second cue: solid dot for Nursing, outlined gold diamond for Breast milk (bottle), filled dark-gold diamond for Formula (hidden when 0), and a bar for Sleep."""
     expected = {'off': {'breast': 'rgb(187, 136, 26)', 'bottle': 'rgb(126, 74, 1)', 'sleep': 'rgb(21, 75, 160)', 'night': 'rgb(236, 236, 241)'},
                 'on': {'breast': 'rgb(214, 152, 44)', 'bottle': 'rgb(246, 226, 182)', 'sleep': 'rgb(125, 157, 242)', 'night': 'rgb(64, 58, 51)'}}  # Deep fills night look (DESIGN.md Color rule 5)
     for theme in ['off', 'on']:
         page.evaluate("t=>{setThemeMode(t);render()}", theme)
-        got = page.evaluate("""() => { const fill = e => getComputedStyle(e).fill, svg = document.querySelector('.plot[data-chart="rhythm"] svg');
-            const circle = svg.querySelector('circle'), diamond = [...svg.querySelectorAll('path')].find(p => /l6 6-6 6-6-6Z/.test(p.getAttribute('d'))), sleep = svg.querySelector('rect[height="10"]'), night = svg.querySelector('rect');
-            const legend = [...document.querySelectorAll('.charts-page .legend li')].map(li => li.textContent.trim());
-            return {breast: fill(circle), bottle: fill(diamond), sleep: fill(sleep), night: fill(night), r: circle.getAttribute('r'), legend,
-              shapes: [document.querySelectorAll('.legend circle').length, document.querySelectorAll('.legend path').length, document.querySelectorAll('.legend rect').length]}; }""")
+        got = page.evaluate("""() => { const cs = e => getComputedStyle(e), svg = document.querySelector('.plot[data-chart="rhythm"] svg'), card = svg.closest('.card');
+            const circle = svg.querySelector('circle'), bmDiamond = svg.querySelector('path.bm-bottle'), sleep = svg.querySelector('rect[height="10"]'), night = svg.querySelector('rect');
+            const legend = [...card.querySelectorAll('.legend li')].map(li => li.textContent.trim());
+            const feedsLegend = [...document.querySelector('.plot[data-chart="feeds"]').closest('.card').querySelectorAll('.legend li')].map(li => li.textContent.trim());
+            return {breast: cs(circle).fill, bmStroke: bmDiamond ? cs(bmDiamond).stroke : null, bmFill: bmDiamond ? cs(bmDiamond).fill : null, cardBg: cs(card).backgroundColor,
+              sleep: cs(sleep).fill, night: cs(night).fill, r: circle.getAttribute('r'), legend, feedsLegend,
+              shapes: [card.querySelectorAll('.legend circle').length, card.querySelectorAll('.legend path').length, card.querySelectorAll('.legend rect').length]}; }""")
         want = expected[theme]
-        check(f'W5-1 {theme}: Breast and Bottle use two gold shades, a dot and a diamond', got['breast'] == want['breast'] and got['bottle'] == want['bottle'] and got['r'] == '5', got)
+        check(f'W5-1 {theme}: Nursing uses a solid gold dot and Breast milk (bottle) uses an outlined gold diamond',
+              got['breast'] == want['breast'] and got['bmStroke'] == want['breast'] and got['bmFill'] == got['cardBg'] and got['r'] == '5', got)
         check(f'W5-1 {theme}: sleep bars and the night band use the DESIGN.md blues', got['sleep'] == want['sleep'] and got['night'] == want['night'], got)
         if theme == 'on':
             marks = page.evaluate("""() => { const lum = c => { const [r, g, b] = c.match(/\\d+/g).slice(0, 3).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
                 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return +((x + .05) / (y + .05)).toFixed(2); };
                 const svg = document.querySelector('.plot[data-chart="rhythm"] svg'), card = getComputedStyle(svg.closest('.card')).backgroundColor, band = getComputedStyle(svg.querySelector('rect')).fill;
-                const fills = [...new Set([...document.querySelectorAll('.charts-page .plot :is(circle, path, rect):not(.now, .hit, .col)')].map(e => getComputedStyle(e).fill).filter(f => f !== 'none' && !f.startsWith('rgba') && f !== band && f !== card))];
-                const rhythm = [svg.querySelector('circle'), [...svg.querySelectorAll('path')].find(p => /l6 6-6 6-6-6Z/.test(p.getAttribute('d'))), svg.querySelector('rect[height="10"]')].map(e => getComputedStyle(e).fill);
+                const inkOf = e => { const cs = getComputedStyle(e); return (e.classList.contains('bm-bottle') || cs.fill.startsWith('url(')) ? cs.stroke : cs.fill; };
+                const fills = [...new Set([...document.querySelectorAll('.charts-page .plot :is(circle, path, rect):not(.now, .hit, .col)')].filter(e => !e.closest('defs')).map(inkOf).filter(f => f && f !== 'none' && !f.startsWith('rgba') && f !== band && f !== card))];
+                const rhythm = [svg.querySelector('circle'), svg.querySelector('path.bm-bottle'), svg.querySelector('rect[height="10"]')].map(inkOf);
                 return {card: fills.map(f => [f, ratio(f, card)]), band: rhythm.map(f => [f, ratio(f, band)])}; }""")
             check(f'W5-1 on: every chart mark reads at 3:1 or more on the dark card: {marks["card"]}', len(marks['card']) >= 3 and all(r >= 3 for _, r in marks['card']), marks)
             check(f'W5-1 on: each Daily rhythm mark reads at 3:1 or more on the night band: {marks["band"]}', all(r >= 3 for _, r in marks['band']), marks)
-        check(f'W5-1 {theme}: the legend names Sleep, Breast, Bottle and the night band, with a shape each', got['legend'] == ['Sleep', 'Breast', 'Bottle', 'Night, 7 PM to 7 AM'] and got['shapes'] == [1, 1, 2], got)
+        check(f'W5-1 {theme}: Daily rhythm legend hides Formula when 0 and shows Sleep, Nursing, Breast milk (bottle), Night',
+              got['legend'] == ['Sleep', 'Nursing', 'Breast milk (bottle)', 'Night, 7 PM to 7 AM'] and got['shapes'] == [1, 1, 2], got)
+        check(f'W5-1 {theme}: Feeds per day legend hides Formula when 0 and shows Nursing and Breast milk (bottle)',
+              got['feedsLegend'] == ['Nursing', 'Breast milk (bottle)'], got)
+        # Adding a formula bottle reveals Formula as a filled dark-gold diamond in Daily rhythm and a solid series in Feeds per day.
+        mixed = page.evaluate("""() => {
+            const added = {id:'formula-probe', type:'bottle', ml:90, milk:'formula', t:-2*1440+780};
+            S.entries.push(added); render();
+            const svg = document.querySelector('.plot[data-chart="rhythm"] svg'), cs = e => getComputedStyle(e);
+            const formulaDiamond = [...svg.querySelectorAll('path:not(.bm-bottle)')].find(p => /l6 6-6 6-6-6Z/.test(p.getAttribute('d')||''));
+            const out = {
+              formulaFill: formulaDiamond ? cs(formulaDiamond).fill : null,
+              rhythmLegend: [...svg.closest('.card').querySelectorAll('.legend li')].map(li => li.textContent.trim()),
+              feedsLegend: [...document.querySelector('.plot[data-chart="feeds"]').closest('.card').querySelectorAll('.legend li')].map(li => li.textContent.trim()),
+              glance: [...document.querySelectorAll('[data-chart="glance"] li .sub')].map(e => e.textContent.replace(/\\u00a0/g, ' ').trim()),
+            };
+            S.entries = S.entries.filter(e => e.id !== 'formula-probe'); render();
+            return out;
+        }""")
+        check(f'W5-1 {theme}: a formula bottle adds the filled dark-gold diamond, Formula legend item, and mixed glance text',
+              mixed['formulaFill'] == want['bottle']
+              and mixed['rhythmLegend'] == ['Sleep', 'Nursing', 'Breast milk (bottle)', 'Formula', 'Night, 7 PM to 7 AM']
+              and mixed['feedsLegend'] == ['Nursing', 'Breast milk (bottle)', 'Formula']
+              and any('breast milk' in s and 'formula' in s for s in mixed['glance']), mixed)
         head = page.evaluate("""() => { const lum = c => { const [r, g, b] = c.match(/\\d+/g).slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
             return [...document.querySelectorAll('.chart-head')].map(h => { const a = lum(getComputedStyle(h).backgroundColor), b = lum(getComputedStyle(h).color); return [getComputedStyle(h).backgroundColor, getComputedStyle(h).color, +((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toFixed(1)]; }); }""")
         check(f'W5-1 {theme}: each card head is a band whose title reads at 4.5:1 or more', len(head) == 6 and all(c[2] >= 4.5 for c in head), head)
@@ -323,10 +351,11 @@ def audit_bars(page, state):
         check(f'W5-2 {language} the last table row is Today so far', last == ('Today so far' if en else 'Hoy hasta ahora'), last)
         first = table_cells(page, 'feeds', 0)[0]
         check(f'W5-2 {language} a table row names the weekday and the day', first == ('Wed, Nov 11' if en else 'mié, 11 nov'), first)
-        check(f'W5-2 {language} Today is a hollow bar on a tint band with the part names beside it',
+        feeds_legend = [s.strip() for s in card_of(page, 'feeds').locator('.legend li').all_text_contents()]
+        check(f'W5-2 {language} Today is a hollow bar on a tint band and the Feeds card shows the swatch legend',
               page.locator('.plot[data-chart="feeds"] .now').count() == 1 and page.locator('.plot[data-chart="feeds"] [stroke="var(--c-ink)"]').count() >= 1
-              and page.locator('.plot[data-chart="feeds"] .name').all_text_contents() == (['Breast', 'Bottle'] if en else ['Pecho', 'Biberón']),
-              page.locator('.plot[data-chart="feeds"] .name').all_text_contents())
+              and feeds_legend == (['Nursing', 'Breast milk (bottle)'] if en else ['Pecho', 'Biberón (leche materna)']),
+              feeds_legend)
 
 
 def audit_pick(page, state):

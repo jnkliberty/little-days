@@ -351,3 +351,58 @@ test('G3-9 Doctor visit report groups medicines, filters by permissions, and bui
   assert.equal(at3am.toDate, '2026-11-21');
   assert.equal(at3am.exportUrl, '/api/export?from=2026-11-15&to=2026-11-22');
 });
+
+test('weeklyReport counts each Wet+Dirty (B) diaper as one change, not two', async () => {
+  const { reports } = await loadModules();
+  const entries = [];
+  for (let d = -7; d <= -1; d++) {
+    for (let i = 0; i < 4; i++) {
+      entries.push({ id: `c:${d}:${i}`, type: 'diaper', kind: 'B', t: d * 1440 + 540 + i * 120 });
+    }
+  }
+  const rep = reports.weeklyReport({
+    entries,
+    growthEntries: [],
+    todayISO: '2026-11-23',
+    nowMin: 570,
+    birthDate: '2026-11-01',
+    permissions: { sleep: true, feedings: true, changes: true, weight: true, height: true, head: true },
+  });
+  assert.equal(rep.averages.wet, 4);
+  assert.equal(rep.averages.dirty, 4);
+  assert.equal(rep.averages.diapers, 4);
+});
+
+test('weekly, eating, and doctor reports split breast milk bottles from formula bottles', async () => {
+  // Failure case: reporting breast milk bottles without distinguishing them from formula.
+  const { reports } = await loadModules();
+  const entries = [];
+  for (let d = -7; d <= -1; d++) {
+    const base = d * DAY + DAY_START;
+    entries.push(
+      { id: `n-${d}`, type: 'feed', side: 'L', dur: 15, t: base + 60 },
+      { id: `bm-${d}`, type: 'bottle', milk: 'breast', ml: 120, unit: 'ml', t: base + 240 },
+      { id: `fm-${d}`, type: 'bottle', milk: 'formula', ml: 60, unit: 'ml', t: base + 420 },
+    );
+  }
+  const perms = { sleep: true, feedings: true, changes: true, weight: true, height: true, head: true, medication: true };
+  const wk = reports.weeklyReport({ entries, growthEntries: [], todayISO: '2026-11-23', nowMin: 570, birthDate: '2026-11-01', permissions: perms });
+  assert.equal(wk.averages.bottleMl, 180);
+  assert.equal(wk.averages.breastBottleMl, 120);
+  assert.equal(wk.averages.formulaMl, 60);
+
+  const eat = reports.eatingReport({ entries, todayISO: '2026-11-23', nowMin: 570, windowDays: 7, birthDate: '2026-11-01' });
+  assert.equal(eat.totalBreast, 7);
+  assert.equal(eat.totalBreastBottle, 7);
+  assert.equal(eat.totalFormula, 7);
+  assert.equal(eat.totalOtherBottle, 0);
+  assert.equal(eat.avgBreastBottleMl, 120);
+  assert.equal(eat.avgFormulaMl, 60);
+
+  const doc = reports.doctorReport({ entries, growthEntries: [], todayISO: '2026-11-23', nowMin: 570, windowDays: 7, birthDate: '2026-11-01', permissions: perms });
+  assert.equal(doc.days[0].breastCount, 1);
+  assert.equal(doc.days[0].breastBottleCount, 1);
+  assert.equal(doc.days[0].formulaCount, 1);
+  assert.equal(doc.days[0].breastBottleMl, 120);
+  assert.equal(doc.days[0].formulaMl, 60);
+});

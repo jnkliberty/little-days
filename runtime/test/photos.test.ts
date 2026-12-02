@@ -544,3 +544,47 @@ test('G4-5: GET /api/photos scans a fixed page budget per call and returns nextO
     assert.deepEqual(second.photos.map((p: any) => p.id), ['notes:1520']);
   } finally { store.close(); }
 });
+
+test('reading or editing a doctor visit photo requires core.view_child', async () => {
+  const store = createTestStore();
+  store.putSetting('user:11', 'permissions', photoPermissions.filter(permission => permission !== 'core.view_child'));
+  store.putEventMetadata({resource: 'notes', babyBuddyId: '42', adult: session.adult, metadata: {appType: 'visit', childId: child.id, provider: 'Dr. Rivera'}});
+  let upstreamCalls = 0;
+  const sessions = {request: async () => { upstreamCalls++; return {id: 42, child: child.id, note: 'Visit', time: '2026-10-25T15:00:00Z', image: '/media/visit.jpg'}; }};
+  const photos = createPhotos({store, sessions: sessions as any, baseUrl: 'http://babybuddy:8000', fetchImpl: async () => imageResponse(jpeg)});
+  const response = {writeHead() {}, end() {}} as unknown as import('node:http').ServerResponse;
+  try {
+    await assert.rejects(photos.send(session, response, 'notes:42'), (error: unknown) => error instanceof HttpError && error.status === 403);
+    await assert.rejects(photos.send(session, response, 'notes:042'), (error: unknown) => error instanceof HttpError && error.status === 404);
+    await assert.rejects(photos.upload(session, photoInput(jpeg, {id: 'notes:42', type: 'note', text: 'Downgraded', time: '2026-10-25T15:00:00Z'})), (error: unknown) => error instanceof HttpError && error.status === 403);
+    await assert.rejects(photos.upload(session, photoInput(jpeg, {id: 'notes:042', type: 'note', text: 'Downgraded', time: '2026-10-25T15:00:00Z'})), (error: unknown) => error instanceof HttpError && error.status === 400);
+    assert.equal(upstreamCalls, 0);
+  } finally { store.close(); }
+});
+
+test('attaching a photo while editing an existing text-only note succeeds and handles null baseline on retry', async () => {
+  const store = createTestStore();
+  store.putEventMetadata({resource: 'notes', babyBuddyId: '43', adult: session.adult, metadata: {appType: 'note', childId: child.id}});
+  let hasImage = false;
+  let patchAttempts = 0;
+  const sessions = {request: async (_id: string, request: any) => {
+    if (request.method === 'GET') return {id: 43, child: child.id, note: 'Text only', time: '2026-10-25T15:00:00Z', image: hasImage ? '/media/new.jpg' : null};
+    if (request.method === 'PATCH') {
+      patchAttempts++;
+      if (patchAttempts === 1) throw new Error('lost reply before write');
+      hasImage = true;
+      return {id: 43, child: child.id, note: 'Text only', time: '2026-10-25T15:00:00Z', image: '/media/new.jpg'};
+    }
+    throw new Error('unexpected');
+  }};
+  const photos = createPhotos({store, sessions: sessions as any, baseUrl: 'http://babybuddy:8000', fetchImpl: async () => imageResponse(jpeg)});
+  const input = {...photoInput(jpeg, {id: 'notes:43', type: 'note', text: 'Text only', time: '2026-10-25T15:00:00Z'}), operationId: '00000000-0000-4000-8000-000000000199'};
+  try {
+    const first = await photos.upload(session, input);
+    assert.equal(first.status, 'pending');
+    const second = await photos.upload(session, input);
+    assert.equal(second.status, 'saved');
+    assert.equal(second.id, 'notes:43');
+    assert.equal(patchAttempts, 2);
+  } finally { store.close(); }
+});

@@ -93,27 +93,25 @@ def capture_all_sheets(page, language):
     capture_sheet(page, f"sleep-manual-{language}")
     dismiss()
     opened('.tile[data-act="open-dia"]', "diaper")
-    page.locator('[data-act="open-more"]').click()
-    capture_sheet(page, f"more-{language}")
-    dismiss()
+    page.locator('.tabbar [data-arg="more"]').click()
     for act, name in [("open-med", "medicine"), ("open-temp", "temperature"), ("open-note", "note"), ("open-growth", "growth"), ("open-handoff", "handoff")]:
-        page.locator('[data-act="open-more"]').click()
         opened(f'[data-act="{act}"]', name)
     # Group 5: Reminder is back in More with live alerts and upcoming reminders list.
-    page.locator('[data-act="open-more"]').click()
     check(f"more-{language} has reminder row", page.locator('[data-act="open-reminder"]').count() == 1)
     page.locator('[data-act="open-reminder"]').click()
     capture_sheet(page, f"reminder-{language}")
     dismiss()
     for what, name in [("solids", "solids"), ("tummy", "tummy"), ("bath", "bath"), ("mile", "moment")]:
-        page.locator('[data-act="open-more"]').click()
         page.locator(f'[data-act="quick"][data-arg="{what}"]').click()
         capture_sheet(page, f"{name}-{language}")
         dismiss()
-    page.locator('[data-act="open-settings"]').click()  # The duty change moved into Settings (R3).
+    page.locator('[data-act="open-settings"]').click()
     page.locator('[data-sheet] [data-act="duty"]').click()
     capture_sheet(page, f"duty-{language}")
     dismiss()
+    if page.locator('[data-sheet]').count():
+        dismiss()
+    page.locator('.tabbar [data-arg="home"]').click()
 
 
 def audit_failed_sleep_save(page, state):
@@ -1389,13 +1387,15 @@ def audit_save_failure(page, requests):
 def past_form(page, kind):
     page.evaluate("() => {S.lang='en';S.sheet=null;S.drafts={};S.run=null;S.sleepRun=null;S.pumpRun=null;render();}")
     if kind == "pump":
+        page.locator('.tabbar [data-arg="home"]').click()
         page.locator('.tile[data-act="open-feed"]').click()
         page.locator('[data-act="ftab"][data-arg="pump"]').click()
         page.locator('[data-fid="pL"]').fill("2")
     elif kind == "diaper":
+        page.locator('.tabbar [data-arg="home"]').click()
         page.locator('.tile[data-act="open-dia"]').click()
     else:
-        page.locator('[data-act="open-more"]').click()
+        page.locator('.tabbar [data-arg="more"]').click()
         if kind in {"solids", "mile"}:
             page.locator(f'[data-act="quick"][data-arg="{kind}"]').click()
         else:
@@ -1653,7 +1653,7 @@ def main():
                 photo_bytes.append(route.request.post_data_buffer or b"")
                 route.fulfill(json={"status": "saved", "operationId": "photo-op", "state": state})
             page.route("**/api/photos", photo)
-            page.locator('[data-act="open-more"]').click()
+            page.locator('.tabbar [data-arg="more"]').click()
             page.locator('[data-act="open-note"]').click()
             with page.expect_file_chooser() as chooser:
                 page.get_by_role("button", name="Add photo", exact=True).click()
@@ -1713,7 +1713,7 @@ def main():
             state["permissions"]=actual_permissions["adult"]
             page.evaluate("state => {S.permissions=state.permissions;S.sleepRun=state.sleepRun;render()}",state)
             page.evaluate("state => {S.permissions=state.permissions;render()}",state)
-            page.locator('[data-act="open-more"]').click()
+            page.locator('.tabbar [data-arg="more"]').click()
             page.locator('[data-act="quick"][data-arg="tummy"]').click()
             page.locator('[data-fid="manualDate"]').fill(page.evaluate("dayISO(0)"))
             page.locator('[data-fid="manualClock"]').fill("11:59")
@@ -1722,6 +1722,7 @@ def main():
             check("manual tummy time rejects a future end",page.locator('[data-sheet] [data-act="save"]').is_disabled())
             page.locator('[data-sheet] [data-act="cancel"]').click()
             page.locator('[data-sheet] [data-act="discard"]').click()
+            page.locator('.tabbar [data-arg="home"]').click()
 
             op_checks=[]
             def uncertain(route):

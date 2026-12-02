@@ -357,3 +357,52 @@ test('W5 a sleep across 7 AM gives each day its own night and nap minutes, and a
   assert.equal(day([], 0).nightMin, null);
   assert.equal(day([], 0).napMin, null);
 });
+
+test('unknown-unit bottles and pumps are excluded from mL sums while known-mL entries still sum, and unknown-only days stay unmeasured', () => {
+  const entries = [
+    { id: 'f:1', type: 'bottle', ml: 4, unit: 'unknown', t: 500 },
+    { id: 'f:2', type: 'bottle', ml: 90, unit: 'ml', t: 600 },
+    { id: 'p:1', type: 'pump', ml: 3, unit: 'unknown', t: 650 },
+    { id: 'p:2', type: 'pump', ml: 60, unit: 'ml', t: 700 },
+  ];
+  const recorded = day(entries, 0);
+  assert.equal(recorded.bottleMl, 90);
+  assert.equal(recorded.pumpMl, 60);
+  assert.equal(recorded.feeds.find((f: any) => f.t === 500)?.ml, undefined);
+  assert.equal(recorded.feeds.find((f: any) => f.t === 600)?.ml, 90);
+
+  // Day -1 has 90 mL, day -2 has ONLY an unknown-unit bottle -> average must be 90 mL (1 logged day), not 45 mL
+  const twoDays = [
+    { id: 'f:3', type: 'bottle', ml: 90, unit: 'ml', t: -1440 + 500 },
+    { id: 'f:4', type: 'bottle', ml: 4, unit: 'unknown', t: -2 * 1440 + 500 },
+  ];
+  const sum = summarize(twoDays, '2026-11-10', '2026-08-01');
+  assert.equal(sum.metrics.bottleMl.average, 90);
+  assert.equal(sum.metrics.bottleMl.loggedDays, 1);
+});
+
+test('3-way feed split separates nursing, breast milk bottles, and formula bottles for counts and volumes', () => {
+  // Failure case: lumping breast milk bottles with formula bottles or losing milk-specific volumes.
+  const entries = [
+    { id: 'n1', type: 'feed', side: 'L', dur: 15, t: -1440 + 500 },
+    { id: 'b1', type: 'bottle', milk: 'breast', ml: 120, unit: 'ml', t: -1440 + 650 },
+    { id: 'b2', type: 'bottle', milk: 'breast', ml: 90, unit: 'ml', t: -1440 + 800 },
+    { id: 'f1', type: 'bottle', milk: 'formula', ml: 60, unit: 'ml', t: -1440 + 950 },
+    // Mixed bottle session (same sid): larger volume determines session milk label while each bottle's mL stays exact
+    { id: 'm1', type: 'bottle', sid: 'mix-bm', milk: 'breast', ml: 80, unit: 'ml', t: -1440 + 1100 },
+    { id: 'm2', type: 'bottle', sid: 'mix-bm', milk: 'formula', ml: 30, unit: 'ml', t: -1440 + 1105 },
+  ];
+  const d = day(entries, -1);
+  assert.equal(d.feedCount, 5);
+  assert.equal(d.breastCount, 1);
+  assert.equal(d.bottleCount, 4);
+  assert.equal(d.breastBottleCount, 3);
+  assert.equal(d.formulaCount, 1);
+  assert.equal(d.otherBottleCount, 0);
+  assert.equal(d.bottleMl, 380);
+  assert.equal(d.breastBottleMl, 290);
+  assert.equal(d.formulaMl, 90);
+  const s = summarize(entries, '2026-11-10');
+  assert.equal(s.metrics.breastBottleMl.average, 290);
+  assert.equal(s.metrics.formulaMl.average, 90);
+});

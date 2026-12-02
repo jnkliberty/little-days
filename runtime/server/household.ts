@@ -84,7 +84,11 @@ function csvFor(state: Record<string, unknown>): string {
   const entries = Array.isArray(state.entries) ? state.entries.filter(isRecord) : [];
   for (const entry of entries) {
     const point = entryDate(today, Number(entry.t));
-    const detail = entry.what || entry.name || entry.title || entry.kind || '';
+    const detail = entry.type === 'bottle'
+      ? (entry.milk === 'breast' ? 'breast milk' : entry.milk === 'formula' ? 'formula' : 'bottle')
+      : entry.type === 'feed'
+        ? (entry.side ? `nursing (${entry.side})` : 'nursing')
+        : (entry.what || entry.name || entry.title || entry.kind || '');
     const details = Object.fromEntries(Object.entries(entry).filter(([key]) => !['id', 'by', 't'].includes(key)));
     lines.push([point.date, point.time, entry.type, detail, entry.by, entry.note, entry.id, details].map(csvCell).join(','));
   }

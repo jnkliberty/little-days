@@ -110,6 +110,20 @@ test('CSV export formats records with seconds as whole clock minutes across midn
   assert.match(csv, /"2026-10-26","12:00 AM"/);
 });
 
+test('CSV export names breast milk, formula, and nursing in the detail column', async () => {
+  // Failure case: bottle rows exporting an empty detail cell so breast milk bottles read identically to formula.
+  const records = { state: async () => ({ today: '2026-10-25', entries: [
+    { t: 60, type: 'feed', side: 'L', dur: 15, by: 'Rowan' },
+    { t: 180, type: 'bottle', milk: 'breast', ml: 120, by: 'Rowan' },
+    { t: 300, type: 'bottle', milk: 'formula', ml: 90, by: 'Sage' },
+  ] }) };
+  const household = createHousehold({ store: {} as never, sessions: {} as never, records: records as never });
+  const csv = await household.exportCsv(adult, { from: '2026-10-24', to: '2026-10-26' });
+  assert.match(csv, /"feed","nursing \(L\)"/);
+  assert.match(csv, /"bottle","breast milk"/);
+  assert.match(csv, /"bottle","formula"/);
+});
+
 test('new duty handoffs append once and survive a store restart', () => {
   const dir = mkdtempSync(join(tmpdir(), 'little-days-duty-')), path = join(dir, 'store.sqlite');
   let store = openStore(path);

@@ -268,6 +268,7 @@ def audit_settings_bunny(pw, base):
     for engine in ("chromium", "webkit"):
         other = launch_browser(pw, engine)
         page = open_app(other, base, 390, 844, NOON)
+        page.locator('.tabbar [data-arg="more"]').click()
         page.locator('[data-act="open-settings"]').click()
         size = page.locator('.settings-bunny').evaluate("e => [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]")
         check(f"Settings bunny is 48 x 48 px in {engine}: {size}", size == [48, 48])

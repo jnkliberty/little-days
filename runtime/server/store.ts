@@ -314,6 +314,14 @@ export function openStore(path: string) {
       db.prepare('UPDATE operations SET state = ?, babybuddy_id = COALESCE(?, babybuddy_id), babybuddy_ids_json = ?, updated_at = ? WHERE id = ?')
         .run(state, babyBuddyId ?? current.babyBuddyId ?? ids[0] ?? null, JSON.stringify([...new Set(ids)]), Date.now(), id);
     },
+    failOperation(id: string, metadata: unknown, babyBuddyId?: string, babyBuddyIds?: string[]): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        this.updateUnresolvedOperationMetadata(id, metadata);
+        this.finishOperation(id, 'failed', babyBuddyId, babyBuddyIds);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
     completeTimerOperation(id: string, pause?: unknown, clearPauseId?: string): void {
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -350,6 +358,38 @@ export function openStore(path: string) {
       return row ? { id: String(row.id), adult: String(row.adult), kind: String(row.kind), occurredAt: String(row.occurred_at), details: parseJson(String(row.details_json)) } : null;
     },
     deleteAppEvent(id: string): void { db.prepare('DELETE FROM app_events WHERE id = ?').run(id); },
+    saveEventResult(opId: string, state: Operation['state'], meta: MetadataInput, linkedId: string, allIds?: string[]): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        this.putEventMetadata(meta);
+        this.finishOperation(opId, state, linkedId, allIds);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    saveAppEventResult(opId: string, appEvent: AppEventInput, targetId: string): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        this.putAppEvent(appEvent);
+        this.finishOperation(opId, 'saved', targetId);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    deleteEventResult(opId: string, resource: string, babyBuddyId: string, targetId: string): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        this.deleteEventMetadata(resource, babyBuddyId);
+        this.finishOperation(opId, 'saved', targetId);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    deleteAppEventResult(opId: string, key: string, targetId: string): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        this.deleteAppEvent(key);
+        this.finishOperation(opId, 'saved', targetId);
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
     appendCareAction(input: { userId: number; operationId: string; action: CareAction['action']; confirmationId: string | null; value: unknown; createdAt: string }): { created: boolean; action: CareAction } {
       db.exec('BEGIN IMMEDIATE');
       try {

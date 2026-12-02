@@ -137,13 +137,15 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
   }
 
   async function editTarget(session: Session, event: Record<string, any>, config: PhotoConfig): Promise<{id: string; row: Record<string, any>; owner: string}> {
-    if (typeof event.id !== 'string' || !/^notes:\d+$/.test(event.id)) throw new HttpError(400, 'Choose an existing photo note.');
+    if (typeof event.id !== 'string' || !/^notes:[1-9]\d{0,19}$/.test(event.id)) throw new HttpError(400, 'Choose an existing photo note.');
     const id = event.id.slice(6);
     const row = object(await sessions.request(session.sessionId, {resource: 'notes', method: 'GET', id}));
     if (!row || childId(row) !== config.id) throw new HttpError(404, 'Note not found.');
-    const metadata = store.getEventMetadata('notes', id);
+    const canonicalId = Number.isSafeInteger(row.id) ? String(row.id) : id;
+    const metadata = store.getEventMetadata('notes', canonicalId);
+    if (object(metadata?.metadata)?.appType === 'visit') requirePermission(session, 'core.view_child');
     if (!metadata || metadata.adult !== session.adult) throw new HttpError(403, 'Only the adult who added this photo can change it.');
-    return {id, row, owner: metadata.adult};
+    return {id: canonicalId, row, owner: metadata.adult};
   }
 
   function pendingDuplicate(session: Session, resource: string, request: Record<string, unknown>, target: string | null): Record<string, unknown> | null {
@@ -220,6 +222,11 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
       return reconcilePortrait(saved, session, config);
     }
     const intent = object(saved.intent), target = typeof intent?.target === 'string' ? intent.target : null;
+    if (
+      object(saved.metadata)?.appType === 'visit' ||
+      object(request.event)?.what === 'visit' ||
+      (target && object(store.getEventMetadata('notes', target)?.metadata)?.appType === 'visit')
+    ) requirePermission(session, 'core.view_child');
     requirePermission(session, 'core.view_note');
     requirePermission(session, target ? 'core.change_note' : 'core.add_note');
     const reconciled = await reconcileNote(saved, session, config);
@@ -234,7 +241,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
 
   function prepareUpload(session: Session, input: PhotoInput, portrait: boolean) {
     const config = child(), target = targetId(input.event, portrait), resource = portrait ? 'portrait' : 'photo';
-    if (!portrait && input.event.what === 'visit') requirePermission(session, 'core.view_child');
+    if (!portrait && (input.event.what === 'visit' || (target && object(store.getEventMetadata('notes', target)?.metadata)?.appType === 'visit'))) requirePermission(session, 'core.view_child');
     requirePermission(session, portrait ? 'core.view_child' : 'core.view_note');
     requirePermission(session, portrait ? 'core.change_child' : target ? 'core.change_note' : 'core.add_note');
     const mapped = portrait ? null : mapEvent({...input.event, photo: true}, config.id, new Date(), null);
@@ -245,8 +252,8 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
   async function captureBaseline(session: Session, config: PhotoConfig, target: string | null, portrait: boolean, fields: Record<string, unknown>): Promise<{owner: string; baselineIds: string[]; baseline?: Record<string, unknown>}> {
     if (target) {
       const {row, owner} = await editTarget(session, {id: `notes:${target}`}, config);
-      const image = await readImage(row.image);
-      return {owner, baselineIds: [], baseline: {note: row.note, time: row.time, digest: image.digest}};
+      const digest = typeof row.image === 'string' && row.image.trim() ? (await readImage(row.image)).digest : null;
+      return {owner, baselineIds: [], baseline: {note: row.note, time: row.time, digest}};
     }
     if (portrait) {
       const before = await childRow(session, config);
@@ -304,6 +311,8 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
     if (target) {
       const row = object(await sessions.request(session.sessionId, {resource: 'notes', method: 'GET', id: target}));
       if (!row || childId(row) !== prepared.config.id || !matchesNote({note: expected.note, time: expected.time}, row, prepared.config.id)) return false;
+      if (expected.digest === null) return row.image == null || (typeof row.image === 'string' && !row.image.trim());
+      if (typeof row.image !== 'string' || !row.image.trim()) return false;
       return (await readImage(row.image)).digest === expected.digest;
     }
     if (prepared.resource !== 'portrait') return false;
@@ -352,10 +361,12 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
 
   async function send(session: Session, res: ServerResponse, id?: string): Promise<void> {
     const config = child();
-    if (id && !/^notes:\d+$/.test(id)) throw new HttpError(404, 'Photo not found.');
+    if (id && !/^notes:[1-9]\d{0,19}$/.test(id)) throw new HttpError(404, 'Photo not found.');
     requirePermission(session, id ? 'core.view_note' : 'core.view_child');
+    if (id && object(store.getEventMetadata('notes', id.slice(6))?.metadata)?.appType === 'visit') requirePermission(session, 'core.view_child');
     const row = object(await sessions.request(session.sessionId, {resource: id ? 'notes' : 'children', method: 'GET', id: id ? id.slice(6) : config.slug}));
     if (!row || (id ? childId(row) : Number(row.id)) !== config.id) throw new HttpError(404, 'Photo not found.');
+    if (id && Number.isSafeInteger(row.id) && object(store.getEventMetadata('notes', String(row.id))?.metadata)?.appType === 'visit') requirePermission(session, 'core.view_child');
     const image = await readImage(id ? row.image : row.picture);
     const etag = `"${image.digest}"`;
     const unchanged = etagMatches(res.req?.headers['if-none-match'], etag);

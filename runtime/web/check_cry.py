@@ -638,6 +638,7 @@ def case_settings_on_after_off(env):
         p.click('[data-act="cry-sound"][data-arg="on"]')
         c.ok(p.until(lambda: c.gw.call("GET", "/api/cries?home=1", "Sam")[1].get("sound") == "on", 3), "On was not saved")
         p.page.keyboard.press("Escape")
+        p.click('.tabbar [data-arg="home"]')
         p.tap()
         c.ok(p.until(lambda: p.strip() == "saved", 20), f"no clip after On in Settings (strip {p.strip()})")
         rows = c.gw.cries()
@@ -1050,6 +1051,7 @@ def case_adult_change_stops_every_queue(env):
 
 
 def open_settings(p):
+    p.click('.tabbar [data-arg="more"]')
     p.click('[data-act="open-settings"]')
     p.page.locator("#cry-settings").wait_for()
 
@@ -1197,6 +1199,7 @@ def case_strip_delete_relists(env):
         open_settings(p)
         c.ok(p.until(lambda: p.js("LittleDaysCryUI.state.list.state") == "ok", 4), "no list")
         p.page.keyboard.press("Escape")
+        p.click('.tabbar [data-arg="home"]')
         p.tap()
         c.ok(p.until(lambda: p.strip() == "saved", 18), f"strip {p.strip()}")
         kept = "LittleDaysCryUI.state.list.cries.filter(c => c.clipState === 'kept').length"
@@ -1332,6 +1335,7 @@ def look(c, width, lang, theme):
     audit(c, p, f"{tag} delete sheet", "sheet")
     p.click('[data-act="cry-sheet-keep"]')
     p.click('[data-act="cry-close"]')
+    p.click('.tabbar [data-arg="more"]')
     p.click('[data-act="open-settings"]')
     p.page.wait_for_timeout(500)
     p.js("document.querySelector('#cry-settings').scrollIntoView()")

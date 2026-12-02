@@ -232,8 +232,7 @@ def sleeps(page,label):
 
 
 def open_solids(page):
-    navigate(page,'home')
-    click(page,'open-more')
+    navigate(page,'more')
     click(page,'quick','solids')
 
 

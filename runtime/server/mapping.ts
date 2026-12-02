@@ -28,16 +28,42 @@ function validDate(value: unknown): value is string {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+function utcMs(year: number, month: number, day: number, hour = 0, minute = 0, second = 0): number {
+  const dt = new Date(0);
+  dt.setUTCFullYear(year, month - 1, day);
+  dt.setUTCHours(hour, minute, second, 0);
+  return dt.getTime();
+}
+
 function localTime(day: string, minute: number): Date {
   if (!validDate(day) || !Number.isFinite(minute) || minute < 0 || minute >= 1440) throw new HttpError(400, 'Enter a valid date and time.');
   const [year, month, date] = day.split('-').map(Number);
-  const naive = Date.UTC(year, month - 1, date, Math.floor(minute / 60), Math.floor(minute % 60), Math.floor((minute % 1) * 60));
+  const naive = utcMs(year, month, date, Math.floor(minute / 60), Math.floor(minute % 60), Math.floor((minute % 1) * 60));
+  const seenAt = (ms: number): number => {
+    const p = dateParts(new Date(ms));
+    return utcMs(p.year, p.month, p.day, p.hour, p.minute, p.second);
+  };
   let guess = naive;
-  for (let i = 0; i < 2; i++) {
-    const p = dateParts(new Date(guess));
-    guess += naive - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  for (let i = 0; i < 4; i++) {
+    const delta = naive - seenAt(guess);
+    if (delta === 0) return new Date(guess);
+    guess += delta;
   }
-  return new Date(guess);
+  // Spring-forward gap (from either side of the transition, e.g. Chicago, Berlin, Santiago):
+  // bracket the jump within +/- 4 hours so seenAt(lo*1000) < naive <= seenAt(hi*1000), then return the first valid second.
+  let lo = Math.floor(guess / 1000), hi = lo;
+  if (seenAt(lo * 1000) < naive) {
+    for (let step = 0; step < 4 && seenAt(hi * 1000) < naive; step++) hi += 3600;
+  } else {
+    for (let step = 0; step < 4 && seenAt(lo * 1000) >= naive; step++) lo -= 3600;
+  }
+  if (!(seenAt(lo * 1000) < naive && seenAt(hi * 1000) >= naive)) throw new HttpError(400, 'Enter a valid date and time.');
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (seenAt(mid * 1000) < naive) lo = mid;
+    else hi = mid;
+  }
+  return new Date(hi * 1000);
 }
 
 export function localMidnight(date: string): string {

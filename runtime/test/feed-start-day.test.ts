@@ -19,7 +19,8 @@ function block(start: string): string {
   return rows.slice(at, end).join('\n');
 }
 const NAMES = ['const todayISO', 'const nowM', 'const pad', 'const shiftISO', 'const dayISO', 'const isoDay', 'function validDate', 'function startMinutes',
-  'function validNumber', 'function positive', 'const allowsZeroLength', 'function validDurationRange', 'function rangeMinutes', 'function clockOf',
+  'function validNumber', 'function positive', 'const allowsZeroLength', 'function localClock', 'function instantMinutes', 'function localISOAt',
+  'function manualRange', 'function validDurationRange', 'function rangeMinutes', 'function clockOf',
   'function followManualStart', 'function followFeedEnd', 'function followStartDay', 'function syncRange'];
 
 function form(now: string) {

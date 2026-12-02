@@ -138,7 +138,7 @@ def audit_home(r):
       const tiles = [...document.querySelectorAll('.tiles .tile')].map(e => e.getBoundingClientRect());
       return tiles.length >= 2 && tiles.slice(1).every((b, i) => Math.round(b.left - tiles[i].right) === 8);
     }"""))
-    r.check('fact card owns one Ask AI button, the nav card has one Ask row (R3); header has none', page.locator('.insight [data-act=ask-ai]').count() == 1 and page.locator('.nav [data-act=ask-ai]').count() == 1 and page.locator('[data-act=ask-ai]').count() == 2 and page.locator('.top button:not(.bunny-btn)').count() == 0)
+    r.check('fact card owns one Ask AI button on Home and header has none (Ask AI row lives in More tab)', page.locator('.insight [data-act=ask-ai]').count() == 1 and page.locator('[data-act=ask-ai]').count() == 1 and page.locator('.top button:not(.bunny-btn)').count() == 0)
     r.check('home fits viewport', fits(page))
     r.check('fact heading and Ask button share a vertical center', page.evaluate("""() => {
       const heading = document.querySelector('.insight h2').getBoundingClientRect();
@@ -223,15 +223,15 @@ def audit_blank(r):
     r.check('chat has a visible 24 px title in the shared title bar', heading.inner_text() == c['ask'] and heading.is_visible() and heading.evaluate('e=>e.closest(".bar.screen-top")!==null && getComputedStyle(e).fontSize==="24px"'))
     back = page.locator('.screen-top [data-act=chat-back]')
     r.check('Back is a 48 px tall button that reads Home, and the chat has no Settings link', back.inner_text().strip() == c['home'] and round(back.bounding_box()['height']) == 48 and page.locator(':is(.chat-screen,.main:has(.chat-screen)>.screen-top) :is(.settings-menu,[data-act=open-more],[data-act=open-settings])').count() == 0)
-    # Ask and Photos share one title bar: the same Home button class and size, and a visible title on both.
-    bar_js = 'e=>{const k=e.querySelector(".back"),b=k.getBoundingClientRect(),h=e.querySelector("h1");return {cls:k.className,w:Math.round(b.width),h:Math.round(b.height),title:h.getBoundingClientRect().height>1}}'
-    ask_bar = page.locator('.main>.bar.screen-top').evaluate(bar_js)
+    # Ask keeps its outlined Home back button in the shared title bar (it hides the bottom bar); peer tabs like Photos center their title in the same bar without a redundant back button.
+    ask_bar = page.locator('.main>.bar.screen-top').evaluate('e=>{const k=e.querySelector(".back"),b=k.getBoundingClientRect(),h=e.querySelector("h1");return {cls:k.className,h:Math.round(b.height),barH:Math.round(e.getBoundingClientRect().height),title:h.getBoundingClientRect().height>1}}')
     page.evaluate("act('tab','photos')")
     # Photos loads its 31 days when it opens and draws its title bar again; measure after that load.
     page.wait_for_function("S.tab==='photos' && !S.photoLoading && S.photoFrom!=null")
-    photos_bar = page.locator('.main>.bar.screen-top').evaluate(bar_js)
+    photos_bar = page.locator('.main>.bar.screen-top').evaluate('e=>{const h=e.querySelector("h1");return {barH:Math.round(e.getBoundingClientRect().height),title:h.getBoundingClientRect().height>1,back:e.querySelectorAll(".back").length}}')
     page.evaluate("act('tab','chat')")
-    r.check('Ask Home button has the class and size of the Photos Home button, and both titles show', ask_bar == photos_bar and ask_bar['title'])
+    r.check('Ask and Photos share the same 64 px title bar height with visible titles, and Photos omits the redundant Home button',
+            ask_bar['cls'] == 'back' and ask_bar['h'] == 48 and ask_bar['title'] and photos_bar['title'] and photos_bar['back'] == 0 and ask_bar['barH'] == photos_bar['barH'])
     r.check('Send is hidden until the field has text', page.locator('[data-ai-send]').is_hidden())
     field.fill('How is sleep <today>?')
     send = page.locator('[data-ai-send]')

@@ -40,7 +40,7 @@ def flow(browser, base, width, height, lang):
     page.reload()
 
     def opened():
-        page.locator('[data-act="open-more"]').click()
+        page.locator('.tabbar [data-arg="more"]').click()
         page.locator('[data-act="open-growth"]').click()
 
     opened()

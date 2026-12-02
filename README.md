@@ -72,7 +72,7 @@ With that file you can check the HTTPS path: `curl --cacert caddy-root.crt https
 
 **On phones in your home (not tested here).** Answer the install question with a host name or address your phones can reach, change `LITTLE_DAYS_BIND=127.0.0.1` to `LITTLE_DAYS_BIND=0.0.0.0` in `.env`, run `docker compose up -d`, and install `caddy-root.crt` on each phone.
 
-**On the internet (not tested here).** Use a host name you own, point its DNS at this computer, open port 443, and answer the install question with `https://your.host.name`. Caddy then gets a Let's Encrypt certificate by itself.
+**On the internet (not tested here).** Use a host name you own, point its DNS at this computer, open port 443, answer the install question with `https://your.host.name`, change `LITTLE_DAYS_BIND=127.0.0.1` to `LITTLE_DAYS_BIND=0.0.0.0` in `.env`, and run `docker compose up -d`. Caddy then gets a Let's Encrypt certificate by itself.
 
 If you use another port in the address (`https://localhost:8443`), the install writes it to `.env` and Compose publishes that port.
 
@@ -157,7 +157,7 @@ Chat shows a short medical notice. The app does not give medical advice.
 - **"This folder already has an install."** The script will not overwrite one. Use "Start over" above.
 - **Stopped at step N.** Read the last lines it printed. Fix that cause, use "Start over", and run `python3 install.py` again. Nothing after the failed step ran.
 - **Port already in use.** Choose another port in the address, such as `https://localhost:8443`.
-- **Locked out of the passcode screen.** Wait 15 minutes, or run `./reset-passcode.sh`.
+- **Locked out of the passcode screen.** Wait 15 minutes, or run `docker compose restart gateway` to clear the lockout without ending active sign-ins. Run `./reset-passcode.sh` only if you forgot the passcode and want to replace it (that ends every sign-in).
 
 ## Develop
 

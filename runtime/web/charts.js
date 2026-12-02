@@ -2,8 +2,16 @@
    They draw SVG text only. The app owns the words, the colors (CSS variables) and the day pick.
    An axis uses the mockup's limits while the records fit inside them and grows when a record is larger. */
 globalThis.LittleDaysCharts = (() => {
+  let patSeq = 0;
   const svg = (w, h, label, body) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">${body}</svg>`;
   const lap = (a, z, lo, hi) => Math.max(0, Math.min(z, hi) - Math.max(a, lo));
+  function stripeDef(color) {
+    const id = `ld-stripe-${++patSeq}`;
+    return {
+      id,
+      def: `<defs><pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--c-tint)"/><line x1="0" y1="0" x2="0" y2="6" stroke="${color}" stroke-width="3"/></pattern></defs>`,
+    };
+  }
 
   // The top of an axis and its gridlines. `base` is the mockup's top; `step` is the gap between lines.
   // A bigger value moves the top up to the next step, so no bar leaves its plot.
@@ -17,9 +25,11 @@ globalThis.LittleDaysCharts = (() => {
   // Bars for each day. Each row is {x, part, v: [stacked parts], tip}. `part` marks Today: a hollow bar on a tint band, with its part names beside it.
   // panel = {max, ticks, tick, colors, names}. The hit rectangle is the day picker (a slider); the app reads data-dates.
   function columns(w, label, rows, panel, dates, focus, valueText) {
-    const L = 40, R = 56, top = 8, ph = 152, n = rows.length, band = (w - L - R) / n, bw = Math.min(20, band - 8);
+    const L = 40, R = panel.right ?? (panel.names?.some(Boolean) ? 56 : 16), top = 8, ph = 152, n = rows.length, band = (w - L - R) / n, bw = Math.min(20, band - 8);
     const px = ph / panel.max, h = top + ph + 32, colX = i => L + i * band + 2, base = top + ph;
-    let out = `<rect class="now" x="${colX(n - 1)}" y="${top - 4}" width="${band - 4}" height="${ph + 4}" rx="8"/>`;
+    const patIdx = panel.patterns?.findIndex(p => p === 'stripe') ?? -1;
+    const stripe = patIdx >= 0 ? stripeDef(panel.colors[patIdx]) : null;
+    let out = (stripe ? stripe.def : '') + `<rect class="now" x="${colX(n - 1)}" y="${top - 4}" width="${band - 4}" height="${ph + 4}" rx="8"/>`;
     // panel.band = {low, high, open}: her typical range behind the bars. An open band ("at least") runs from low to the top, with one edge line at low.
     const nb = panel.band, yLow = nb && base - nb.low * px;
     if (nb) out += nb.open ? `<rect class="nr-band open" x="${L}" y="${top}" width="${w - L - R}" height="${yLow - top}"/><line class="nr-edge" x1="${L}" x2="${w - R}" y1="${yLow}" y2="${yLow}"/>`
@@ -34,10 +44,13 @@ globalThis.LittleDaysCharts = (() => {
       let y = base;
       r.v.forEach((v, k) => {
         if (!v) { if (r.part && panel.names[k]) names.push([panel.names[k], y - 2]); return; }
-        const hh = v * px, yT = y - hh, hg = hh - (y < base ? 2 : 0), rr = Math.max(o + 1, Math.min(8, hg - o)), c = rr - o;
-        const paint = o ? 'fill="var(--card)" stroke="var(--c-ink)" stroke-width="2"' : `fill="${panel.colors[k]}"`;
-        out += r.v.slice(k + 1).some(Boolean) ? `<rect x="${x + o}" y="${yT + o}" width="${bw - 2 * o}" height="${hg - 2 * o}" ${paint}/>`
-          : `<path d="M${x + o} ${yT + hg - o}V${yT + rr}a${c} ${c} 0 0 1 ${c}-${c}h${bw - 2 * rr}a${c} ${c} 0 0 1 ${c} ${c}V${yT + hg - o}Z" ${paint}/>`;
+        const hh = v * px, yT = y - hh, hg = hh - (y < base ? 2 : 0), isStripe = !o && stripe && panel.patterns?.[k] === 'stripe';
+        const inset = o ? 1 : isStripe ? 0.75 : 0, rr = Math.max(inset + 1, Math.min(8, hg - inset)), c = rr - inset;
+        const paint = o ? 'fill="var(--card)" stroke="var(--c-ink)" stroke-width="2"'
+          : isStripe ? `fill="url(#${stripe.id})" stroke="${panel.colors[k]}" stroke-width="1.5"`
+          : `fill="${panel.colors[k]}"`;
+        out += r.v.slice(k + 1).some(Boolean) ? `<rect x="${x + inset}" y="${yT + inset}" width="${bw - 2 * inset}" height="${hg - 2 * inset}" ${paint}/>`
+          : `<path d="M${x + inset} ${yT + hg - inset}V${yT + rr}a${c} ${c} 0 0 1 ${c}-${c}h${bw - 2 * rr}a${c} ${c} 0 0 1 ${c} ${c}V${yT + hg - inset}Z" ${paint}/>`;
         if (r.part && panel.names[k]) names.push([panel.names[k], yT + hg / 2 + 5]);
         y = yT;
       });
@@ -66,8 +79,13 @@ globalThis.LittleDaysCharts = (() => {
       for (const f of r.feeds) {
         if (f.t < 0 || f.t > r.until) continue;
         const x = X(f.t);
-        marks += f.kind === 'bottle' ? `<path d="M${x} ${y + 2}l6 6-6 6-6-6Z" fill="var(--chart-bottle)" stroke="var(--card)" stroke-width="2"/>`
-          : `<circle cx="${x}" cy="${y + 8}" r="5" fill="var(--chart-breast)" stroke="var(--card)" stroke-width="2"/>`;
+        if (f.kind === 'bottle') {
+          marks += f.milk === 'breast'
+            ? `<path class="bm-bottle" d="M${x} ${y + 2}l6 6-6 6-6-6Z" fill="var(--card)" stroke="var(--chart-breast)" stroke-width="2.5"/>`
+            : `<path d="M${x} ${y + 2}l6 6-6 6-6-6Z" fill="var(--chart-bottle)" stroke="var(--card)" stroke-width="2"/>`;
+        } else {
+          marks += `<circle cx="${x}" cy="${y + 8}" r="5" fill="var(--chart-breast)" stroke="var(--card)" stroke-width="2"/>`;
+        }
       }
       if (r.empty) marks += `<text x="${L + 8}" y="${y + 21}">${r.empty}</text>`;
       out += `<line class="grid" x1="0" x2="${w}" y1="${y + rh}" y2="${y + rh}"/><text x="0" y="${y + 22}"${r.today ? ' class="val"' : ''}>${r.label}</text>${marks}`;
@@ -158,8 +176,9 @@ globalThis.LittleDaysCharts = (() => {
     for (const m of marks.filter(m => m.nurse)) out += `<circle class="nurse" cx="${dlX(m.t)}" cy="${dot}" r="${r}"/>`;
     // Taller bars first, so a short bar close in time is drawn over a tall one, never hidden under it.
     for (const b of dlBars(marks, now).sort((a, z) => a.top - z.top)) {
-      out += b.ml ? `<rect class="bottle" x="${b.x - bar / 2}" y="${b.top}" width="${bar}" height="${base - b.top}" rx="1"/>`
-        : `<rect class="bottle hollow" x="${b.x - bar / 2 + 0.75}" y="${b.top + 0.75}" width="${bar - 1.5}" height="${base - b.top - 1.5}" rx="1"/>`;
+      const milkCls = b.milk === 'breast' ? ' bm' : b.milk === 'formula' ? ' formula' : '';
+      out += b.ml ? `<rect class="bottle${milkCls}" x="${b.x - bar / 2}" y="${b.top}" width="${bar}" height="${base - b.top}" rx="1"/>`
+        : `<rect class="bottle hollow${milkCls}" x="${b.x - bar / 2 + 0.75}" y="${b.top + 0.75}" width="${bar - 1.5}" height="${base - b.top - 1.5}" rx="1"/>`;
     }
     return svg(w, h, label, out);
   }
@@ -198,15 +217,18 @@ globalThis.LittleDaysCharts = (() => {
       : `<rect class="nr-band" x="${L}" y="${base - band.high * px}" width="${w - L - R}" height="${(band.high - band.low) * px}"/>`;
   }
 
-  function stackedBar(r, x, bw, base, px, n, panel, isLast, names) {
+  function stackedBar(r, x, bw, base, px, n, panel, isLast, names, stripe) {
     let y = base, out = '';
     r.v.forEach((v, k) => {
       if (!v) return;
       const hh = v * px, yT = y - hh, hg = Math.max(2, hh - (y < base ? 2 : 0));
-      const rr = Math.min(n > 14 ? 2 : 6, bw / 2, hg / 2), paint = `fill="${panel.colors[k]}"`;
+      const isStripe = Boolean(stripe && panel.patterns?.[k] === 'stripe');
+      const inset = isStripe ? Math.min(0.75, bw / 4, hg / 4) : 0;
+      const rr = Math.min(n > 14 ? 2 : 6, (bw - 2 * inset) / 2, (hg - 2 * inset) / 2);
+      const paint = isStripe ? `fill="url(#${stripe.id})" stroke="${panel.colors[k]}" stroke-width="1.5"` : `fill="${panel.colors[k]}"`;
       out += r.v.slice(k + 1).some(Boolean)
-        ? `<rect x="${x.toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${hg.toFixed(1)}" ${paint}/>`
-        : `<path d="M${x.toFixed(1)} ${(yT + hg).toFixed(1)}V${(yT + rr).toFixed(1)}a${rr.toFixed(1)} ${rr.toFixed(1)} 0 0 1 ${rr.toFixed(1)}-${rr.toFixed(1)}h${Math.max(0, bw - 2 * rr).toFixed(1)}a${rr.toFixed(1)} ${rr.toFixed(1)} 0 0 1 ${rr.toFixed(1)} ${rr.toFixed(1)}V${(yT + hg).toFixed(1)}Z" ${paint}/>`;
+        ? `<rect x="${(x + inset).toFixed(1)}" y="${(yT + inset).toFixed(1)}" width="${Math.max(0.5, bw - 2 * inset).toFixed(1)}" height="${Math.max(0.5, hg - 2 * inset).toFixed(1)}" ${paint}/>`
+        : `<path d="M${(x + inset).toFixed(1)} ${(yT + hg - inset).toFixed(1)}V${(yT + inset + rr).toFixed(1)}a${rr.toFixed(1)} ${rr.toFixed(1)} 0 0 1 ${rr.toFixed(1)}-${rr.toFixed(1)}h${Math.max(0, bw - 2 * inset - 2 * rr).toFixed(1)}a${rr.toFixed(1)} ${rr.toFixed(1)} 0 0 1 ${rr.toFixed(1)} ${rr.toFixed(1)}V${(yT + hg - inset).toFixed(1)}Z" ${paint}/>`;
       if (isLast && panel.names[k]) names.push([panel.names[k], yT + hg / 2 + 5]);
       y = yT;
     });
@@ -214,16 +236,18 @@ globalThis.LittleDaysCharts = (() => {
   }
 
   function reportColumns(w, label, rows, panel) {
-    const L = 40, R = 60, top = 8, ph = 152, n = Math.max(1, rows.length), band = (w - L - R) / n;
+    const L = 40, R = panel.right ?? (panel.names?.some(Boolean) ? 60 : 16), top = 8, ph = 152, n = Math.max(1, rows.length), band = (w - L - R) / n;
     const gap = n > 14 ? 2 : n > 7 ? 4 : 8, bw = Math.max(4, Math.min(20, band - gap));
     const px = ph / panel.max, h = top + ph + 32, base = top + ph, names = [];
-    let out = bandRect(panel.band, L, R, w, top, base, px);
+    const patIdx = panel.patterns?.findIndex(p => p === 'stripe') ?? -1;
+    const stripe = patIdx >= 0 ? stripeDef(panel.colors[patIdx]) : null;
+    let out = (stripe ? stripe.def : '') + bandRect(panel.band, L, R, w, top, base, px);
     for (const tk of panel.ticks) {
       const y = base - tk * px;
       out += `<line class="grid" x1="${L}" x2="${w - R}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 5}" text-anchor="end">${(panel.tick || String)(tk)}</text>`;
     }
     rows.forEach((r, i) => {
-      out += stackedBar(r, L + i * band + (band - bw) / 2, bw, base, px, n, panel, i === n - 1, names);
+      out += stackedBar(r, L + i * band + (band - bw) / 2, bw, base, px, n, panel, i === n - 1, names, stripe);
       if (r.x) {
         const anchor = r.anchor || 'middle', tx = anchor === 'start' ? L : anchor === 'end' ? w - R : L + (i + 0.5) * band;
         out += `<text${i === n - 1 ? ' class="val"' : ''} x="${tx.toFixed(1)}" y="${h - 8}" text-anchor="${anchor}">${r.x}</text>`;
