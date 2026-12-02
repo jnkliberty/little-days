@@ -174,10 +174,10 @@ def stop_confirm_keys(browser, base):
     page.keyboard.press("Escape")
     check("Escape closes only the confirm: the Feed form stays and the feed still runs", page.locator(".confirm").count() == 0 and page.locator("[data-sheet]").count() == 1 and page.evaluate("S.run?.id") == "t-keys")
     page.evaluate("() => {S.sheet=null;render();}")
-    page.wait_for_timeout(450)  # decision 2026-11-11: the Home bar ignores taps for 400 ms after a form closes (the form's Save sits over it)
-    page.locator('.dock [data-act="stop"]').click()
+    page.wait_for_timeout(450)  # decision 2026-11-11: the Home Stop button ignores taps for 400 ms after a form closes
+    page.locator('.run-card [data-act="stop"]').click()
     page.keyboard.press("Tab")
-    check("on the Home Stop bar, Tab stays in the confirm and Escape closes it", inside())
+    check("on the Home running card, Tab stays in the confirm and Escape closes it", inside())
     page.keyboard.press("Escape")
     check("Escape on the Home confirm keeps the feed running", page.locator(".confirm").count() == 0 and page.evaluate("S.run?.id") == "t-keys")
     page.context.close()
@@ -274,8 +274,8 @@ def stop_confirm_focus(browser, base):
     """Fails if keyboard focus drops to the page when the Stop confirm closes: it must return to the Stop button that opened it."""
     page = open_app(browser, base, 390, 844, NOON, theme="off")
     page.set_default_timeout(4000)
-    where = "() => { const a = document.activeElement; return a.dataset.act + ' in ' + (a.closest('[data-sheet]') ? 'form' : a.closest('.dock') ? 'bar' : 'page'); }"
-    for opener, expected in (('.dock [data-act="stop"]', "stop in bar"), ('[data-sheet] [data-act="stop"]', "stop in form")):
+    where = "() => { const a = document.activeElement; return a.dataset.act + ' in ' + (a.closest('[data-sheet]') ? 'form' : a.closest('.run-card') ? 'card' : 'page'); }"
+    for opener, expected in (('.run-card [data-act="stop"]', "stop in card"), ('[data-sheet] [data-act="stop"]', "stop in form")):
         for how in ("Keep", "Escape"):
             page.evaluate("() => {S.run={id:'t-focus',side:'L',t0:nowM()-12,startedAt:new Date(Date.now()-12*60000).toISOString(),by:'Rowan'};S.confirmStop=null;S.sheet=null;render();}")
             if "sheet" in opener:

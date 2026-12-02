@@ -76,12 +76,13 @@ globalThis.LittleDaysCryUI = (() => {
     emptyCries: [n => `No cries yet. Tap "Crying?" on Home when ${n} cries.`, n => `Aún no hay llantos. Toque "¿Llora?" en Inicio cuando ${n} llore.`],
     allDone: ['Each cry has an answer.', 'Cada llanto tiene respuesta.'],
     loadErr: ['The cries did not load. Check your connection and try again.', 'Los llantos no cargaron. Revise su conexión e intente de nuevo.'],
-    setSound: ['Record the cry (10 seconds)', 'Grabar el llanto (10 segundos)'], on: ['On', 'Activado'], off: ['Off', 'Desactivado'],
+    setSound: ['Record the cry (10 seconds)', 'Grabar el llanto (10 segundos)'], on: ['On', 'Sí'], off: ['Off', 'No'],
     pastSub: [n => `${n} of 100 with an answer and a clip`, n => `${n} de 100 con respuesta y clip`],
-    delAll: ['Delete all sound clips', 'Borrar todos los clips de sonido'], delAllSub: [n => `${n} clips on the family computer`, n => `${n} clips en la computadora familiar`],
+    showMoreCries: [n => `Show more (${n} left)`, n => `Mostrar más (${n} restantes)`],
+    delAll: ['Delete all sound clips', 'Borrar todos los clips de sonido'], delAllSub: [n => `${n} ${n === 1 ? 'clip' : 'clips'} on the family computer`, n => `${n} ${n === 1 ? 'clip' : 'clips'} en la computadora familiar`],
     delAllQ: ['Delete all sound clips?', '¿Borrar todos los clips de sonido?'],
-    delAllBody: [n => `This deletes ${n} clips from the family computer. The answers stay. Older backups keep their copies.`, n => `Se borran ${n} clips de la computadora familiar. Las respuestas se quedan. Los respaldos anteriores conservan sus copias.`],
-    delAllGo: [n => `Delete ${n} clips`, n => `Borrar ${n} clips`],
+    delAllBody: [n => `This deletes ${n} ${n === 1 ? 'clip' : 'clips'} from the family computer. The answers stay. Older backups keep their copies.`, n => `Se ${n === 1 ? 'borra' : 'borran'} ${n} ${n === 1 ? 'clip' : 'clips'} de la computadora familiar. Las respuestas se quedan. Los respaldos anteriores conservan sus copias.`],
+    delAllGo: [n => `Delete ${n} ${n === 1 ? 'clip' : 'clips'}`, n => `Borrar ${n} ${n === 1 ? 'clip' : 'clips'}`],
     delAllBodyAll: ['This deletes all sound clips from the family computer. The answers stay. Older backups keep their copies.', 'Se borran todos los clips de sonido de la computadora familiar. Las respuestas se quedan. Los respaldos anteriores conservan sus copias.'],
     delAllGoAll: ['Delete all clips', 'Borrar todos los clips'],
     notUndone: [a => `Not undone. The answer is now ${a}.`, a => `No se deshizo. La respuesta ahora es ${a}.`], keepClips: ['Keep the clips', 'Conservar los clips'],
@@ -113,9 +114,9 @@ globalThis.LittleDaysCryUI = (() => {
   /* ---------- state ---------- */
   // `rev` counts the times the page learned the sound choice by itself (a save, or a create reply that refused the sound).
   const freshHome = () => ({loaded: false, failed: false, ask: null, sound: null, saving: false, rev: 0, hidden: new Set(), inflight: null, owner: ''});
-  const freshList = () => ({state: 'idle', cries: [], count: null, goal: 100, filter: 'no', open: {}, seq: 0});
+  const freshList = () => ({state: 'idle', cries: [], count: null, goal: 100, filter: 'no', open: {}, limit: 30, seq: 0});
   // `live` keeps every queue and recording this adult started, so a change of adult stops all of them, not only the last tap's.
-  const C = {home: freshHome(), list: freshList(), passages: null, passagesLoading: false, screen: null, tap: null, sheet: null, owner: '', live: [], playing: null};
+  const C = {home: freshHome(), list: freshList(), passages: null, passagesLoading: false, screen: null, pastFrom: null, tap: null, sheet: null, owner: '', live: [], playing: null};
 
   const can = action => resourceAllowed('notes', action);
   const changeFailed = () => { S.message = t('tryAgain'); };
@@ -367,13 +368,21 @@ globalThis.LittleDaysCryUI = (() => {
     act(FORM[type]);
   }
   function openPast() {
+    const fromSettings = S.sheet?.kind === 'settings';
     leaveCry();
-    if (S.sheet?.kind === 'settings') S.sheet = null;
+    if (fromSettings) S.sheet = null;
+    C.pastFrom = fromSettings ? 'settings' : null;
     C.screen = 'cries';
+    C.list.limit = 30;
     void loadList();
     show();
   }
-  function closeScreen() { stopPlaying(); leaveCry(); C.screen = null; render(); }
+  function closeScreen() {
+    const backToSettings = C.screen === 'cries' && C.pastFrom === 'settings';
+    stopPlaying(); leaveCry(); C.screen = null; C.pastFrom = null;
+    if (backToSettings) { S.sheet = {kind: 'settings'}; void LittleDaysAlertsUI.refresh(render); }
+    render();
+  }
 
   // A sign-in, a switch or a sign-out (app.js calls this at the top of each render): every queue and recording of the last adult
   // stops, and nothing of the last adult stays.
@@ -383,7 +392,7 @@ globalThis.LittleDaysCryUI = (() => {
     C.owner = owner;
     stopPlaying();
     for (const item of [...C.live]) { if (item.cancel) item.cancel('adult-changed'); else item.stop('adult-changed'); }
-    Object.assign(C, {home: freshHome(), list: freshList(), screen: null, tap: null, sheet: null, live: [], playing: null});
+    Object.assign(C, {home: freshHome(), list: freshList(), screen: null, pastFrom: null, tap: null, sheet: null, live: [], playing: null});
     if (owner) queueMicrotask(() => { void pollHome(); loadPassages(); });
   }
 
@@ -406,7 +415,7 @@ globalThis.LittleDaysCryUI = (() => {
       next: [glyph('check'), tr('recOn'), tr('recOnSub'), ''],
       start: [dot, tr('startT'), '', ''],
       unsaved: [ring, tr('unsavedT'), tr('lostSub'), tap.canRetry ? btn('cry-retry-save', tr('tryAgain')) : ''],
-      rec: [dot, tr('recording'), tr('hold'),`<span class="n" role="timer">${tr('left', left)}</span><span class="prog"><i style="width:${(10 - left) * 10}%"></i></span>`],
+      rec: [dot, tr('recording'), tr('hold'),`<span class="n" role="timer">${tr('left', left)}</span><span class="prog"><i style="transform:scaleX(${(10 - left) / 10});animation-duration:10000ms;animation-delay:-${Math.min(10000, Math.max(0, Date.now() - (tap.recAt || Date.now())))}ms"></i></span>`],
       saved: [glyph('check'), tr('clipSaved'), tap.secs ? tr('secs', tap.secs) : '', can('change') ? `<button type="button" class="textlink" data-act="cry-strip-delete">${tr('del')}</button>` : ''],
       gone: [ring, tr('goneT'), '', ''],
       micoff: [ring, tr('micOff'), tr('micOffSub'), btn('cry-retry-mic', tr('tryAgain'))],
@@ -428,7 +437,7 @@ globalThis.LittleDaysCryUI = (() => {
     if (!tap || !el || tap.strip !== 'rec') return;
     const left = stripLeft(tap), n = el.querySelector('.n'), bar = el.querySelector('.prog i');
     if (n) n.textContent = tr('left', left);
-    if (bar) bar.style.width = `${(10 - left) * 10}%`;
+    if (bar && matchMedia('(prefers-reduced-motion:reduce)').matches) bar.style.transform = `scaleX(${(10 - left) / 10})`;
   }
 
   /* ---------- the comparison card ---------- */
@@ -481,7 +490,7 @@ globalThis.LittleDaysCryUI = (() => {
     const chip = k => `<button type="button" class="chip" data-act="cry-rate" data-arg="${k}" aria-pressed="${tap.distress === k}"${shut ? ' disabled' : ''}>${W.rate[k][L()]}</button>`;
     return `<section class="card cry-rate${shut ? ' shut' : ''}" aria-labelledby="rate-t"><p class="rate-head"><span class="fl" id="rate-t">${tr('rateQ')}</span>${shut ? `<span class="sub">${tr('rateShut')}</span>` : ''}</p><div class="seg3" role="group" aria-labelledby="rate-t">${[1, 2, 3].map(chip).join('')}</div></section>`;
   }
-  const bar = (title, act) =>`<header class="bar"><button type="button" class="back" data-act="${act}">${glyph('back')}${t('tabHome')}</button><h1>${title}</h1><span></span></header>`;
+  const bar = (title, act, backWord = t('tabHome')) => `<header class="bar"><button type="button" class="back" data-act="${act}">${glyph('back')}${backWord}</button><h1>${title}</h1><span></span></header>`;
   function cryScreenHTML(tap) {
     const compare = compareHTML(tap);
     const past = can('view') ? `<li><button type="button" class="nav-row" data-act="cry-past">${tr('past')}${chev()}</button></li>` : '';
@@ -566,11 +575,13 @@ globalThis.LittleDaysCryUI = (() => {
   // Past cries draws again. Settings only gets its two count lines in place, so a redraw never moves the open Settings screen.
   function shown() {
     if (C.screen === 'cries' || C.sheet || !document.querySelector('#cry-settings')) return render();
-    const ok = C.list.state === 'ok';
-    for (const [key, text] of [['past', ok ? tr('pastSub', C.list.count) : ''], ['delall', ok ? tr('delAllSub', keptClips()) : '']]) {
+    const ok = C.list.state === 'ok', kept = keptClips();
+    for (const [key, text] of [['past', ok ? tr('pastSub', C.list.count) : ''], ['delall', ok ? tr('delAllSub', kept) : '']]) {
       const el = document.querySelector(`#cry-settings [data-cry-sub="${key}"]`);
       if (el) { el.textContent = text; el.hidden = !text; }
     }
+    const delBtn = document.querySelector('#cry-settings [data-act="cry-delall"]');
+    if (delBtn) delBtn.disabled = ok && kept === 0;
   }
   function dayHead(day) {
     const date = new Intl.DateTimeFormat(S.lang === 'es' ? 'es-MX' : 'en-US', {timeZone: LittleDaysZone.get(), weekday: 'short', month: 'short', day: 'numeric'}).format(new Date(`${dayISO(day)}T12:00:00Z`));
@@ -605,7 +616,9 @@ globalThis.LittleDaysCryUI = (() => {
     const todo = list.cries.filter(c => !c.stoppedBy), shown = list.filter === 'no' ? todo : list.cries;
     if (!list.cries.length) return cardEmpty('cries', tr('emptyCries', esc(babyName())));
     if (!shown.length) return cardEmpty('alldone', tr('allDone'));
-    return listDaysHTML(shown);
+    const limit = list.limit || 30, page = shown.slice(0, limit), left = shown.length - page.length;
+    const more = left > 0 ? `<button type="button" class="textlink" data-act="cry-more">${tr('showMoreCries', left)}${glyph('chev')}</button>` : '';
+    return listDaysHTML(page) + more;
   }
   function filterHTML(list) {
     if (list.state !== 'ok' || !list.cries.length) return '';
@@ -621,8 +634,8 @@ globalThis.LittleDaysCryUI = (() => {
     return `<section class="card cry-count"><h2>${tr('count', n)}</h2><p class="sub">${tr('countSub')}</p><span class="prog" role="img" aria-label="${tr('count', n)}"><i style="width:${width}%"></i></span><p class="sub">${tr('countNote')}</p></section>`;
   }
   function criesScreenHTML() {
-    const list = C.list;
-    return `<div class="formscreen" data-kind="cries" role="dialog" aria-modal="true" aria-label="${tr('past')}"><div class="wrap t-plain">${bar(tr('past'), 'cry-close')}${countHTML(list)}${filterHTML(list)}${listBodyHTML(list)}</div></div>`;
+    const list = C.list, backWord = C.pastFrom === 'settings' ? t('settings') : t('tabHome');
+    return `<div class="formscreen" data-kind="cries" role="dialog" aria-modal="true" aria-label="${tr('past')}"><div class="wrap t-plain">${bar(tr('past'), 'cry-close', backWord)}${countHTML(list)}${filterHTML(list)}${listBodyHTML(list)}</div></div>`;
   }
 
   // One write from Past cries. A refused or lost write is not sent again: the page says so and shows the saved state.
@@ -718,7 +731,7 @@ globalThis.LittleDaysCryUI = (() => {
 
   /* ---------- the sheets: first use, delete all clips, delete one cry ---------- */
   const keptClips = () => C.list.cries.filter(c => c.clipState === 'kept').length;
-  const confirmHTML = (kind, title, body, goAct, goWord, keepAct, keepWord) => `<div class="overlay"><section class="confirm" data-cry-sheet="${kind}" key="cry:${kind}" role="dialog" aria-modal="true" aria-labelledby="cry-c-title"><h2 id="cry-c-title">${title}</h2><p class="sub">${body}</p><div class="actions"><button type="button" class="btn-primary" data-act="${goAct}">${goWord}</button><button type="button" class="back" data-act="${keepAct}">${keepWord}</button></div></section></div>`;
+  const confirmHTML = (kind, title, body, goAct, goWord, keepAct, keepWord) => `<div class="overlay"><div class="scrim-bg" aria-hidden="true"></div><section class="confirm" data-cry-sheet="${kind}" key="cry:${kind}" role="dialog" aria-modal="true" aria-labelledby="cry-c-title"><h2 id="cry-c-title">${title}</h2><p class="sub">${body}</p><div class="actions"><button type="button" class="btn-primary" data-act="${goAct}">${goWord}</button><button type="button" class="back" data-act="${keepAct}">${keepWord}</button></div></section></div>`;
   function sheetHTML() {
     const s = C.sheet;
     if (!s) return '';
@@ -787,9 +800,9 @@ globalThis.LittleDaysCryUI = (() => {
     if (!can('view')) return '';
     if (C.list.state === 'idle') queueMicrotask(() => void loadList());
     const pick = v => `<button type="button" class="chip" data-act="cry-sound" data-arg="${v}" aria-pressed="${C.home.sound === v}"${can('add') && !C.home.saving ? '' : ' disabled'}>${glyph('check')}${tr(v)}</button>`;
-    const ok = C.list.state === 'ok';
-    const row = (act, key, title, sub) => `<li><button type="button" class="nav-row" data-act="${act}"><span><strong>${title}</strong><span class="sub" data-cry-sub="${key}"${sub ? '' : ' hidden'}>${sub}</span></span>${chev()}</button></li>`;
-    const del = can('change') ? row('cry-delall', 'delall', tr('delAll'), ok ? tr('delAllSub', keptClips()) : '') : '';
+    const ok = C.list.state === 'ok', kept = keptClips();
+    const row = (act, key, title, sub, dis = false) => `<li><button type="button" class="nav-row" data-act="${act}"${dis ? ' disabled' : ''}><span><strong>${title}</strong><span class="sub" data-cry-sub="${key}"${sub ? '' : ' hidden'}>${sub}</span></span>${chev()}</button></li>`;
+    const del = can('change') ? row('cry-delall', 'delall', tr('delAll'), ok ? tr('delAllSub', kept) : '', ok && kept === 0) : '';
     return `<section class="day" id="cry-settings"><h2>${tr('cryTitle')}</h2><div class="card"><div class="form-field"><span class="fl" id="cs-l">${tr('setSound')}</span><div class="chips seg-control" role="group" aria-labelledby="cs-l">${pick('on')}${pick('off')}</div></div></div><div class="card nav"><ul>${row('cry-past', 'past', tr('past'), ok ? tr('pastSub', C.list.count) : '')}${del}</ul></div></section>`;
   }
   // One save at a time: both buttons wait for the reply, so On and Off cannot reach the server out of order.
@@ -822,7 +835,8 @@ globalThis.LittleDaysCryUI = (() => {
     'cry-ask-answer': arg => answerHome(arg),
     'cry-ask-skip': () => skipHome(),
     'cry-undo': () => undoAnswer(),
-    'cry-filter': arg => { C.list.filter = arg === 'all' ? 'all' : 'no'; C.list.open = {}; render(); },
+    'cry-filter': arg => { C.list.filter = arg === 'all' ? 'all' : 'no'; C.list.open = {}; C.list.limit = 30; render(); },
+    'cry-more': () => { C.list.limit = (C.list.limit || 30) + 30; render(); },
     'cry-list-retry': () => void loadList(),
     'cry-answer': arg => answerListed(arg),
     'cry-noisy': arg => toggleNoisy(arg),

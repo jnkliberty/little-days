@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import sync_playwright
-from forms_support import pick_setting
+from forms_support import pick_setting, set_period
 from check_support import development_batch, launch_browser, open_app, start_static_server
 
 ROOT = Path(__file__).resolve().parent
@@ -119,7 +119,7 @@ def close_settings(page):
 def fill_care_clock(page, key, date, hour, minute="00", period="AM"):
     page.locator(f'[data-fid="{key}Date"]').fill(date)
     page.locator(f'[data-fid="{key}Clock"]').fill(f"{hour}:{minute}")
-    page.locator(f'[data-fid="{key}Period"]').select_option(period)
+    set_period(page, key, period)
 
 
 def state_response():
@@ -880,11 +880,12 @@ def audit_more_look(browser, base):
             page = open_app(browser, base, width, 844, at, lang=lang, theme="off")
             page.set_default_timeout(5000)
             navigate(page, "more")
-            m = page.evaluate("""() => { const root = document.querySelector('.main'), logNav = root.querySelector('.nav.icons'), rows = [...logNav.querySelectorAll('.nav-row')], r = e => e.getBoundingClientRect();
-                return {title: root.querySelector('.screen-top h1')?.textContent.trim(), settings: !!root.querySelector('[data-act="open-settings"]'), rows: rows.length, icons: rows.filter(x => x.querySelector('svg.ico')).length, chev: rows.filter(x => x.querySelector('svg.glyph')).length,
+            m = page.evaluate("""() => { const root = document.querySelector('.main'), groups = [...root.querySelectorAll('.nav.icons')], rows = [...root.querySelectorAll('.nav.icons .nav-row')], r = e => e.getBoundingClientRect();
+                const plates = [...root.querySelectorAll('.nav-plate')].map(p => Math.round(r(p).width));
+                return {title: root.querySelector('.screen-top h1')?.textContent.trim(), settings: !!root.querySelector('[data-act="open-settings"]'), groups: groups.length, plates, rows: rows.length, icons: rows.filter(x => x.querySelector('svg.ico')).length, chev: rows.filter(x => x.querySelector('svg.glyph')).length,
                     labels: rows.map(x => x.textContent.trim()), tall: rows.every(x => r(x).height >= 48), sideways: document.documentElement.scrollWidth > innerWidth, tabActive: root.querySelector('.tabbar [data-arg="more"]')?.getAttribute('aria-current')}; }""")
-            check(f"{lang} {width} More tab: shows More title, Settings row and active tabbar state: {m['title']} {m['settings']} {m['tabActive']}", m["title"] == ("More" if lang == "en" else "Más") and m["settings"] and m["tabActive"] == "page")
-            check(f"{lang} {width} More tab: all 12 Log something else rows stay, each with an icon block and a chevron glyph: {m['rows']} {m['icons']} {m['chev']}", m["rows"] == 12 and m["icons"] == 12 and m["chev"] == 12 and m["tall"] and not m["sideways"])
+            check(f"{lang} {width} More tab: shows More title, Settings row on 40 px icon plate and active tabbar state: {m['title']} {m['settings']} {m['plates']} {m['tabActive']}", m["title"] == ("More" if lang == "en" else "Más") and m["settings"] and m["plates"] and all(w == 40 for w in m["plates"]) and m["tabActive"] == "page")
+            check(f"{lang} {width} More tab: all 12 Log something else rows stay across 3 grouped cards, each with an icon block and a chevron glyph: {m['groups']} groups, {m['rows']} rows", m["groups"] == 3 and m["rows"] == 12 and m["icons"] == 12 and m["chev"] == 12 and m["tall"] and not m["sideways"])
             if lang == "en":
                 check(f"More tab: no record row is dropped or renamed, and Reminder is present: {m['labels']}", sorted(m["labels"]) == sorted(rows_en) and "Reminder" in m["labels"])
             if width == 390:
@@ -951,10 +952,10 @@ def audit_timeline_empty(page, lang, m):
 def audit_empty_and_photos_look(browser, base):
     """DESIGN.md: an empty state has the bunny (48 px, Wave 6) above its sentence, so it never relies on words alone; Add photo is the secondary button."""
     at = datetime.fromisoformat("2026-11-10T12:00:00-06:00")
-    lilac, lilac_deep = "rgb(121, 102, 175)", "rgb(101, 81, 143)"
-    probe = """() => { const card = document.querySelector('.empty-state'); if (!card) return null; const r = e => e.getBoundingClientRect(), ico = card.querySelector('svg.bunny'), p = card.querySelector('p'), add = card.querySelector('.btn');
+    lilac, white = "rgb(121, 102, 175)", "rgb(255, 255, 255)"
+    probe = """() => { const card = document.querySelector('.empty-state'); if (!card) return null; const r = e => e.getBoundingClientRect(), ico = card.querySelector('svg.bunny'), p = card.querySelector('p'), add = card.querySelector('.btn-primary, .btn');
         return {icon: ico ? [Math.round(r(ico).width), Math.round(r(ico).height)] : null, iconAbove: !!ico && !!p && r(ico).bottom <= r(p).top, text: p?.textContent.trim(), size: p && getComputedStyle(p).fontSize,
-                fits: r(card).right <= innerWidth && r(card).left >= 0, add: add && {h: Math.round(r(add).height), border: getComputedStyle(add).borderTopColor, color: getComputedStyle(add).color, below: r(add).top >= r(p).bottom}}; }"""
+                fits: r(card).right <= innerWidth && r(card).left >= 0, add: add && {h: Math.round(r(add).height), bg: getComputedStyle(add).backgroundColor, color: getComputedStyle(add).color, below: r(add).top >= r(p).bottom}}; }"""
     for lang in ("en", "es"):
         for screen, tab in (("Timeline", "log"), ("Photos", "photos"), ("Charts", "charts")):
             page = open_app(browser, base, 390, 844, at, lang=lang, theme="off")
@@ -978,7 +979,7 @@ def audit_empty_and_photos_look(browser, base):
             else:
                 check(f"{lang} {screen} empty state: a 48 px bunny sits above one 16 px sentence and fits the screen: {m}", bool(m) and m["icon"] == [48, 48] and m["iconAbove"] and bool(m["text"]) and m["size"] == "16px" and m["fits"])
             if screen == "Photos":
-                check(f"{lang} Photos empty state: Add photo is a lilac outline button under the sentence: {m and m['add']}", bool(m) and bool(m["add"]) and m["add"]["h"] >= 48 and m["add"]["border"] == lilac and m["add"]["color"] == lilac_deep and m["add"]["below"])
+                check(f"{lang} Photos empty state: Add photo is the solid lilac primary button under the sentence: {m and m['add']}", bool(m) and bool(m["add"]) and m["add"]["h"] >= 48 and m["add"]["bg"] == lilac and m["add"]["color"] == white and m["add"]["below"])
             if lang == "en" or screen == "Photos":
                 page.screenshot(path=str(Path(os.environ.get("LOOK_SHOTS", "/tmp")) / f"empty-{screen.lower()}-{lang}.png"))
             page.context.close()
@@ -996,11 +997,11 @@ def audit_photos_heading(browser, base):
             page.reload()
             page.locator('.tile[data-act="open-feed"]').wait_for()
             navigate(page, "photos")
-            head = page.evaluate("""() => { const h = document.querySelector('.card .strip h2'), strip = h && h.closest('.strip'), add = strip && strip.querySelector('.btn');
+            head = page.evaluate("""() => { const h = document.querySelector('.photos-card .photos-head h2'), strip = h && h.closest('.photos-head'), add = strip && strip.querySelector('.back, .btn');
                 return h && {size: getComputedStyle(h).fontSize, weight: getComputedStyle(h).fontWeight, line: getComputedStyle(h).lineHeight, alone: !add && strip.textContent.trim() === h.textContent.trim(), add: add ? getComputedStyle(add).borderTopColor : null, sideways: document.documentElement.scrollWidth > innerWidth}; }""")
             check(f"{lang} Photos heading ({'with a photo' if photos else 'empty'}) is an h2 at 18 px, bold, line height 1.2, and the page does not scroll sideways: {head}",
                   bool(head) and head["size"] == "18px" and head["weight"] == "700" and head["line"] == "21.6px" and not head["sideways"] and (head["add"] == "rgb(121, 102, 175)" if photos else head["alone"]))
-            title = page.locator(".card .strip h2").first.inner_text().strip()
+            title = page.locator(".photos-card .photos-head h2").first.inner_text().strip()
             check(f"{lang} Photos heading ({'with a photo' if photos else 'empty'}) names the child and never reads undefined: {title}", title == ("Photos of Ada" if lang == "en" else "Fotos de Ada"))
             page.context.close()
 
@@ -1123,14 +1124,14 @@ NIGHT_LEAD = """() => {
 NIGHT_HOME = [
     ("tile text", ".tile", "text"), ("tile glyph", ".tile .ico", "glyph"), ("tile block", ".tile", "block"), ("running card block", ".run-card", "block"), ("Latest icon block", ".row:not(.t-plain) .ico .plate", "block"),
     ("running card title", ".run-card h2", "text"), ("running card timer", ".run-card .clock", "text"), ("running card line", ".run-card .sub", "text"),
-    ("running card glyph", ".run-card .ico", "glyph"), ("running card button text", ".run-card .back", "text"), ("running card button border", ".run-card .back", "border"),
+    ("running card glyph", ".run-card .ico", "glyph"), ("running card button text", ".run-card .back", "text"), ("running card button border", ".run-card .back", "border"), ("running card stop text", ".run-card .btn.solid", "text"),
     ("Latest title", ".card > h2", "text"), ("Latest row title", ".row strong", "text"), ("Latest row line", ".row .sub", "text"), ("Latest row glyph", ".row .ico", "glyph"),
     ("Timeline link", ".textlink", "text"),
     ("tab bar active text", ".tab-btn.is-active", "text"), ("tab bar active glyph", ".tab-btn.is-active svg", "glyph"),
     ("tab bar text", ".tab-btn:not(.is-active)", "text"), ("tab bar glyph", ".tab-btn:not(.is-active) svg", "glyph"),
 ]
 NIGHT_MORE = [
-    ("nav row text", ".nav-row", "text"), ("nav row chevron", ".nav-row .chev svg", "glyph"), ("nav row glyph", ".nav-row > svg", "glyph"),
+    ("nav row text", ".nav-row", "text"), ("nav row chevron", ".nav-row .chev svg", "glyph"), ("nav row glyph", ".nav-row .nav-plate svg", "glyph"),
     ("tab bar active text", ".tab-btn.is-active", "text"), ("tab bar active glyph", ".tab-btn.is-active svg", "glyph"),
 ]
 NIGHT_TIMELINE = [
@@ -1201,6 +1202,82 @@ def audit_night_contrast_forms(browser, base):
             bg = page.evaluate("() => getComputedStyle(document.querySelector('.readonly')).backgroundColor")
             lum = sum(int(x) for x in re.findall(r"\d+", bg)[:3]) / 3
             check(f"night sleep edit: the read-only Type box is dark, not a bright block (background {bg})", lum < 110)
+    page.context.close()
+
+
+def audit_polish_regressions(browser, base):
+    """Failure cases from 2026-12-02 Impeccable + Emil audit:
+    1. Typography stays hardcoded in px and ignores 200% browser text scaling.
+    2. Reduced motion hides the toast countdown bar (.toast .cd) completely.
+    3. A 29-day-old baby renders '0 months' or 1 month renders '1 months'.
+    4. Edit Bottle / Edit Growth ignore US units on open or save raw lb/in/oz as metric.
+    """
+    at = datetime.fromisoformat("2026-11-10T12:00:00-06:00")
+    # 1. rem scaling at 200% root font-size + reduced-motion toast countdown bar visibility.
+    page = open_app(browser, base, 390, 844, at, lang="en", theme="off")
+    page.set_default_timeout(5000)
+    page.add_style_tag(content="html{font-size:32px}")
+    scaled = page.evaluate("""() => {
+        const px = s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
+        return {body: px('body'), h1: px('.top h1'), tile: px('.tile'), tab: px('.tab-btn'), over: document.documentElement.scrollWidth > innerWidth};
+    }""")
+    check(f"200% text scaling: typography scales in rem without sideways overflow ({scaled})",
+          scaled["body"] >= 31 and scaled["h1"] >= 47 and scaled["tile"] >= 31 and scaled["tab"] >= 23 and not scaled["over"])
+    page.add_style_tag(content="html{font-size:16px}")
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("() => { setToast(() => 'Saved.', 'op-rm', new Date(Date.now() + 5000).toISOString(), false); render(); }")
+    cd = page.evaluate("""() => { const el = document.querySelector('.toast .cd'); if (!el) return null;
+        const cs = getComputedStyle(el); return {display: cs.display, anim: cs.animationName, h: el.getBoundingClientRect().height, text: document.querySelector('.toast .cdn')?.textContent}; }""")
+    check(f"reduced motion: toast countdown bar stays visible without shrinking animation ({cd})",
+          bool(cd) and cd["display"] != "none" and cd["h"] >= 2 and cd["anim"] == "none" and bool(cd["text"]))
+    # 2. Age formatting edge cases: 29 days (no '0 months') and 1 month singular ('1 month' / '1 mes').
+    ages = page.evaluate("""() => {
+        const prev = S.lang, clean = s => s.replace(/\\u00a0/g, ' ');
+        S.lang = 'en'; const en29 = clean(normAge(29)), en35 = clean(normAge(35)), enM1 = clean(t('normalMonths', 1));
+        S.lang = 'es'; const es29 = clean(normAge(29)), es35 = clean(normAge(35)), esM1 = clean(t('normalMonths', 1));
+        S.lang = prev;
+        return {en29, en35, enM1, es29, es35, esM1};
+    }""")
+    check(f"age formatting avoids 0 months and plural 1 months ({ages})",
+          ages["en29"] == "29 days" and ages["en35"] == "35 days" and ages["enM1"] == "1 month"
+          and ages["es29"] == "29 días" and ages["esM1"] == "1 mes")
+    page.context.close()
+
+    # 3. US-unit Edit Bottle & Edit Growth round-trip.
+    page = open_app(browser, base, 390, 844, at, lang="en", theme="off")
+    page.set_default_timeout(5000)
+    patches = []
+    def on_patch(route):
+        if route.request.method == "PATCH":
+            patches.append(route.request.post_data_json)
+            route.fulfill(json={"status": "saved", "operationId": route.request.post_data_json.get("operationId", "op"), "state": page.st})
+            return
+        route.fallback()
+    page.route("**/api/events/*", on_patch)
+    page.st["preferences"]["units"] = "us"
+    page.st["entries"].extend([
+        {"id": "feedings:us1", "type": "bottle", "ml": 118, "milk": "formula", "dur": 10, "t": 650, "by": "Rowan"},
+        {"id": "growth:us1", "type": "growth", "kg": 4.53592, "cm": 50.8, "head": 35.56, "t": 660, "by": "Rowan"},
+    ])
+    page.reload()
+    page.locator('.tile[data-act="open-feed"]').wait_for()
+    page.evaluate("() => { act('edit', 'feedings:us1'); render(); }")
+    bottle_val = page.locator('[data-fid="valueMl"]').input_value()
+    bottle_lbl = page.locator('label[for="f-valueMl"]').inner_text()
+    page.locator('[data-fid="valueMl"]').fill("5")
+    page.locator('[data-sheet] [data-act="save"]').click()
+    page.wait_for_function("S.sheet === null && !S.busy")
+    bottle_sent = patches[-1]["event"] if patches else {}
+    page.evaluate("() => { act('edit', 'growth:us1'); render(); }")
+    g_vals = [page.locator(f'[data-fid="{f}"]').input_value() for f in ("valueKg", "valueCm", "valueHead")]
+    page.locator('[data-fid="valueKg"]').fill("11")
+    page.locator('[data-sheet] [data-act="save"]').click()
+    page.wait_for_function("S.sheet === null && !S.busy")
+    growth_sent = patches[-1]["event"] if len(patches) >= 2 else {}
+    check(f"US-unit Edit Bottle shows oz ({bottle_val}, {bottle_lbl}) and converts 5 oz -> {bottle_sent.get('ml')} mL on save",
+          bottle_val == "4" and "oz" in bottle_lbl and bottle_sent.get("ml") == 148)
+    check(f"US-unit Edit Growth shows lb/in ({g_vals}) and converts 11 lb -> {growth_sent.get('kg')} kg on save",
+          g_vals[0] == "10" and g_vals[1] == "20" and g_vals[2] == "14" and abs((growth_sent.get("kg") or 0) - 4.99) < 0.05)
     page.context.close()
 
 
@@ -1501,7 +1578,7 @@ def main():
             close_settings(data_page)
             check("server amount and account unit preference render without invented values", shown and units == "us")
             row.click()
-            check("edit lookup preserves a nonnumeric server ID", data_page.get_by_role("dialog", name="Edit feed").is_visible() and data_page.locator('[data-fid="valueMl"]').input_value() == "90")
+            check("edit lookup preserves a nonnumeric server ID and displays US units", data_page.get_by_role("dialog", name="Edit feed").is_visible() and data_page.locator('[data-fid="valueMl"]').input_value() == "3")
             data_page.get_by_role("button", name="Cancel", exact=True).click()
             audit_timeline_rows(data_page,loaded)
             navigate(data_page, "log")
@@ -1528,6 +1605,7 @@ def main():
             audit_design_review_r2(browser, base)
             audit_night_contrast_new_parts(browser, base)
             audit_night_contrast_forms(browser, base)
+            audit_polish_regressions(browser, base)
             data_page.close()
             browser.close()
     finally:

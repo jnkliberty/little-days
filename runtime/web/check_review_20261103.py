@@ -261,27 +261,27 @@ def audit_sleep_default(browser, base):
     page.get_by_role("button", name="Start sleep", exact=True).click()
     page.wait_for_function("S.sheet === null && !!S.sleepRun")
     check("one tap on Start sleep at 11:30 PM starts a night timer (nap is false)", len(posts) == 1 and posts[0][0].endswith("/api/timers") and posts[0][1].get("kind") == "sleep" and posts[0][1].get("nap") is False)
-    stop = page.locator(".dock").get_by_role("button", name="Stop sleep")
-    check("a running sleep shows a full-width Stop sleep in the Home dock, 56 px tall as in round 3", stop.count() == 1 and stop.bounding_box()["height"] >= 56 and stop.bounding_box()["width"] >= 340)  # D2 (2026-11-11): the pinned bar follows round 3, 72 px became 56 px
+    stop = page.locator(".run-card").get_by_role("button", name="Stop sleep")
+    check("a running sleep shows Stop sleep inside the running card, 56 px tall", stop.count() == 1 and stop.bounding_box()["height"] >= 56 and page.locator(".dock:not(.in-sheet)").count() == 0)
     page.evaluate("S.run={id:'timer-feed',side:'L',t0:nowM()-5,startedAt:new Date().toISOString(),by:'Rowan'};render()")
-    labels = [x.strip() for x in page.locator(".dock button.btn").all_inner_texts()]
+    labels = [x.strip() for x in page.locator(".run-card .btn.solid").all_inner_texts()]
     check("with a feed and a sleep both running, each Stop names its timer", "Stop feed" in labels and "Stop sleep" in labels and "Stop" not in labels)
     page.evaluate("S.run=null;render()")
-    page.wait_for_timeout(450)  # decision 2026-11-11: the Home bar ignores taps for 400 ms after a form closes (the form's Save sits over it)
+    page.wait_for_timeout(450)  # decision 2026-11-11: the Home Stop button ignores taps for 400 ms after a form closes
     stop.click()  # Home Stop asks first (shared confirm)
     page.locator('.confirm [data-act="stop-go"]').click()  # Round 3: the Home Stop asks once, through the shared confirm
     for _ in range(50):
         if any(url.endswith("/api/timers/timer-nap/stop") for url, _body in posts):
             break
         page.wait_for_timeout(100)
-    check("Stop sleep in the dock sends the stop for the sleep timer", any(url.endswith("/api/timers/timer-nap/stop") for url, _body in posts))
-    # Codex review, 2026-11-09: the Home dock behind the open sheet also holds Stop sleep.
+    check("Stop sleep in the running card sends the stop for the sleep timer", any(url.endswith("/api/timers/timer-nap/stop") for url, _body in posts))
+    # Codex review, 2026-11-09: the Sleep sheet opens over an inert Home; redraw keeps focus inside the Sleep sheet.
     page.wait_for_function("!S.busy")
     page.evaluate("S.sheet=null;S.sleepRun={id:'timer-nap-2',nap:true,t0:nowM()-20,startedAt:new Date().toISOString(),by:'Rowan'};render();act('open-sleep');render()")
-    behind = page.locator('.main [data-act="stop-sleep"]').count() == 0  # decision 2026-11-11: no pinned bar behind a form any more, so nothing behind it can take the focus
+    behind = page.locator('.main:not([inert]) [data-act="stop-sleep"]').count() == 0 and page.locator('.dock:not(.in-sheet)').count() == 0
     page.locator('[data-sheet] [data-act="stop-sleep"]').focus()
     page.evaluate("render()")
-    check("a redraw keeps keyboard focus on Stop in the Sleep sheet, not on the Home dock behind it", behind and page.evaluate("!!document.activeElement?.closest('[data-sheet]') && document.activeElement.dataset.act === 'stop-sleep'"))
+    check("a redraw keeps keyboard focus on Stop in the Sleep sheet, not on the Home screen behind it", behind and page.evaluate("!!document.activeElement?.closest('[data-sheet]') && document.activeElement.dataset.act === 'stop-sleep'"))
     page.context.close()
     # Codex review, 2026-11-09: Sleep has no header Save, so a start the server accepted and then lost needs its own Retry.
     def lost_start_page(note=""):
@@ -344,8 +344,15 @@ def audit_diaper_tap(browser, base, noon):
             toast = page.locator(".toast")
             check("after a Dirty tap the toast offers Add details with a countdown", toast.get_by_role("button", name="Add details").count() == 1 and bool(re.search(r"\d+ s", toast.inner_text())))
             toast.get_by_role("button", name="Add details").click()
-            check("Add details opens the saved entry for texture and color", page.locator('[data-sheet] #f-valueTex').count() == 1 and page.locator('[data-sheet] #f-valueCol').count() == 1)
-            check("an empty texture and color read Not set instead of a blank box", [page.locator(f'[data-sheet] #f-{f} option:checked').inner_text().strip() for f in ("valueTex", "valueCol")] == ["Not set", "Not set"])
+            tex_chips = page.locator('[data-sheet] [data-act="editTex"]')
+            col_chips = page.locator('[data-sheet] [data-act="editCol"]')
+            check("Add details opens the saved entry with texture and color chips", tex_chips.count() >= 3 and col_chips.count() >= 3 and page.locator('[data-sheet] select').count() == 0)
+            pressed = page.locator('[data-sheet] [data-act="editTex"][aria-pressed="true"], [data-sheet] [data-act="editCol"][aria-pressed="true"]').count()
+            tex_chips.first.click()
+            toggled_on = tex_chips.first.get_attribute("aria-pressed") == "true"
+            tex_chips.first.click()
+            toggled_off = tex_chips.first.get_attribute("aria-pressed") == "false"
+            check("unset texture and color start unselected and toggle on and off", pressed == 0 and toggled_on and toggled_off)
         page.context.close()
     writes = []
     page = open_app(browser, base, 390, 844, noon, theme="off", writes=writes)
@@ -413,13 +420,13 @@ def audit_edit_warning(browser, base, noon):
     for lang, text in (("en", "Call the pediatrician"), ("es", "Llame al pediatra")):
         page = open_app(browser, base, 390, 844, noon, theme="off", lang=lang)
         page.evaluate("act('edit', 'e3')")
-        page.locator("#f-valueCol").select_option("yellow")
+        page.locator('[data-sheet] [data-act="editCol"][data-arg="yellow"]').click()
         quiet = page.locator("[data-col-warn] .warn").count() == 0
         shown = []
         for color in ("pale", "black", "red"):
-            page.locator("#f-valueCol").select_option(color)
+            page.locator(f'[data-sheet] [data-act="editCol"][data-arg="{color}"]').click()
             shown.append(text in page.locator("[data-col-warn]").inner_text())
-        page.locator("#f-valueCol").select_option("brown")
+        page.locator('[data-sheet] [data-act="editCol"][data-arg="brown"]').click()
         check(f"{lang}: the edit sheet shows the pediatrician warning for pale, black and red stool only", quiet and all(shown) and page.locator("[data-col-warn] .warn").count() == 0)
         page.context.close()
 
@@ -446,9 +453,9 @@ def audit_storage_and_focus(browser, base, noon):
 def audit_dock_and_targets(browser, base, noon):
     run = {"id": "run-1", "kind": "feed", "side": "L", "by": "Rowan", "startedAt": (noon - timedelta(minutes=5)).isoformat(), "t0": mx_minutes(noon) - 5}
     page = open_app(browser, base, 390, 844, noon, theme="off", run=run)
-    dock = page.evaluate("""() => { const ink=getComputedStyle(document.documentElement).getPropertyValue('--lilac').trim(); const probe=document.createElement('i'); probe.style.color=ink; document.body.append(probe); const inkRgb=getComputedStyle(probe).color; probe.remove(); const stop=document.querySelector('.dock [data-act=stop]');
-        return {stop:getComputedStyle(stop).backgroundColor, ink:inkRgb, stopW:stop.getBoundingClientRect().width, buttons:document.querySelectorAll('.dock button').length, switches:document.querySelectorAll('.main .dock [data-act=switch], .main .dock [data-act=switch-earlier]').length, label:stop.textContent.trim()}}""")
-    check("Round 3: the Home dock holds one solid lilac Stop feed button and no Switch buttons", dock["stop"] == dock["ink"] and dock["buttons"] == 1 and dock["switches"] == 0 and dock["label"] == "Stop feed" and dock["stopW"] >= 340)
+    card = page.evaluate("""() => { const ink=getComputedStyle(document.documentElement).getPropertyValue('--lilac-deep').trim(); const probe=document.createElement('i'); probe.style.color=ink; document.body.append(probe); const inkRgb=getComputedStyle(probe).color; probe.remove(); const stop=document.querySelector('.run-card [data-act=stop]');
+        return {stop:getComputedStyle(stop).backgroundColor, ink:inkRgb, stopH:stop.getBoundingClientRect().height, docks:document.querySelectorAll('.dock:not(.in-sheet)').length, switches:document.querySelectorAll('.main [data-act=switch], .main [data-act=switch-earlier]').length, label:stop.textContent.trim()}}""")
+    check("Running card holds the solid deep-lilac Stop feed button with no pinned Home dock or Switch buttons", card["stop"] == card["ink"] and card["docks"] == 0 and card["switches"] == 0 and card["label"] == "Stop feed" and card["stopH"] >= 56)
     page.locator('.run-card [data-act="open-feed"]').click()
     pair = page.evaluate("""() => { const form=document.querySelector('[data-sheet] .sheet'), stop=form.querySelector('[data-act="stop"]'), links=[...form.querySelectorAll('[data-act="switch"]')], f=form.getBoundingClientRect(), s=stop.getBoundingClientRect(); return {inner:f.width-32, stopW:s.width, stopLeft:s.left-f.left, links:links.length, tall:links.every(l=>l.getBoundingClientRect().height>=44)}}""")
     check("Running-feed form keeps the Switch links (44px tall) and a full-width Stop (round 3: the links replace the two Switch buttons)", pair["links"] >= 2 and pair["tall"] and abs(pair["stopW"] - pair["inner"]) < 1 and abs(pair["stopLeft"] - 16) < 1)
@@ -475,12 +482,13 @@ def audit_labels(browser, base, noon):
     for lang, want in (("en", ["Bigger buttons at night", "Reminder", "Not connected"]), ("es", ["Botones grandes de noche", "Programar un recordatorio", "No conectado"])):  # want[1] is the Reminder row, hidden on purpose (D4)
         page = open_app(browser, base, 390, 844, noon, theme="off", lang=lang)
         open_settings(page)
-        night = page.locator('[data-setting="night"]').inner_text().strip()
+        night = page.locator('#night-buttons-l').inner_text().strip()
+        night_opts = page.locator('[data-setting="night"]').count()
         care = page.locator('[data-sheet] [data-act="open-care"]').inner_text().strip()  # R3: Care connection moved from More to Settings
         close_settings(page)
         navigate(page, "more")
         rows = page.locator(".nav.icons .nav-row").all_inner_texts()
-        check(f"{lang}: Night rules and Care labels say what they do, and the More list has the Reminder row", night == want[0] and want[1] in [r.strip() for r in rows] and care == want[2])
+        check(f"{lang}: Night rules (labeled On/Off) and Care labels say what they do, and the More list has the Reminder row", night == want[0] and night_opts == 2 and want[1] in [r.strip() for r in rows] and care == want[2])
         page.context.close()
 
 
@@ -550,8 +558,8 @@ def audit_gate_round2(browser, base, noon):
     page.set_viewport_size({"width": 390, "height": 844})
     page.evaluate("""() => {const t0=nowM()-5,at=new Date().toISOString();S.run={id:'timer-feed',side:'L',t0,startedAt:at,by:'Rowan'};
       S.sleepRun={id:'timer-nap',nap:true,t0,startedAt:at,by:'Rowan'};render();}""")
-    gaps = page.evaluate("""() => {const d=document.querySelector('.main .dock'),f=d.querySelector('.feed-stop'),n=d.querySelector('.sleep-stop');return {text:d.querySelectorAll('.text-link').length,buttons:d.querySelectorAll('button').length,gap:n.getBoundingClientRect().top-f.getBoundingClientRect().bottom};}""")
-    check("with a feed and a sleep both running, the Home dock holds one Stop for each, 12 px or more apart, and no Switched earlier? link", gaps["text"] == 0 and gaps["buttons"] == 2 and gaps["gap"] >= 12)
+    gaps = page.evaluate("""() => {const cards=[...document.querySelectorAll('.main .run-card')],f=document.querySelector('.run-card .feed-stop'),n=document.querySelector('.run-card .sleep-stop');return {docks:document.querySelectorAll('.dock:not(.in-sheet)').length,text:document.querySelectorAll('.run-card-actions .text-link').length,stops:(f?1:0)+(n?1:0),cardGap:cards.length>=2?Math.round(cards[1].getBoundingClientRect().top-cards[0].getBoundingClientRect().bottom):0,stopGap:f&&n?Math.round(n.getBoundingClientRect().top-f.getBoundingClientRect().bottom):0};}""")
+    check("with a feed and a sleep both running, each running card holds its own Stop button (8 px card gap, >= 16 px between Stops) and no Switched earlier? link", gaps["docks"] == 0 and gaps["text"] == 0 and gaps["stops"] == 2 and gaps["cardGap"] >= 8 and gaps["stopGap"] >= 16)
     page.context.close()
     page = open_app(browser, base, 390, 844, noon, theme="off", lang="es")
     page.evaluate("S.sheet=null;act('open-feed');act('ftab','pump');render()")
@@ -561,11 +569,12 @@ def audit_gate_round2(browser, base, noon):
     check("Spanish feed chips keep the check apart from the label and padding inside the border at 390 px", len(chips) == 3 and all(c["gap"] >= 6 and c["pad"] >= 12 and not c["over"] for c in chips))
     page.evaluate("S.sheet=null;render()")
     open_settings(page)
-    night = page.locator('.settings-card [data-setting="night"]')
-    off = night.evaluate("b => b.classList.contains('chip') && b.getAttribute('aria-pressed') === 'false' && getComputedStyle(b.querySelector('svg.glyph')).display === 'none'")
+    night_on = page.locator('.settings-card [data-setting="night"][data-value="on"]')
+    night_off = page.locator('.settings-card [data-setting="night"][data-value="off"]')
+    off = night_off.evaluate("b => b.classList.contains('chip') && b.getAttribute('aria-pressed') === 'true' && getComputedStyle(b.querySelector('svg.glyph')).display !== 'none'") and night_on.evaluate("b => b.getAttribute('aria-pressed') === 'false' && getComputedStyle(b.querySelector('svg.glyph')).display === 'none'")
     page.evaluate("S.night=true;render()")
-    on = night.evaluate("b => b.getAttribute('aria-pressed') === 'true' && getComputedStyle(b.querySelector('svg.glyph')).display !== 'none'")
-    check("Bigger buttons at night is a chip that shows its check only when on", off and on)
+    on = night_on.evaluate("b => b.getAttribute('aria-pressed') === 'true' && getComputedStyle(b.querySelector('svg.glyph')).display !== 'none'") and night_off.evaluate("b => b.getAttribute('aria-pressed') === 'false' && getComputedStyle(b.querySelector('svg.glyph')).display === 'none'")
+    check("Bigger buttons at night is an On/Off segmented control that shows its check on the active option", off and on)
     page.context.close()
 
 

@@ -139,7 +139,7 @@ def audit_photos_range(browser, base):
     check("a photo from 20 days ago shows", "notes:1" in page.evaluate("S.entries.map(e => e.id)") and page.locator(".pbig img").count() == 1)
     check("a photo from 35 days ago is not loaded yet", "notes:2" not in page.evaluate("S.entries.map(e => e.id)"))
     older = page.locator("[data-act='photos-older']")
-    check("the Load older button uses the existing button style", older.count() == 1 and "btn" in (older.get_attribute("class") or "").split())
+    check("the Load older control uses the text link style", older.count() == 1 and "textlink" in (older.get_attribute("class") or "").split())
     page.requests.clear()
     older.click()
     settle(page)

@@ -358,10 +358,10 @@ test('home graphs: column height follows the difference from usual, with a unit 
   const heights = svg => [...svg.matchAll(/<rect class="([\w ]+)"[^>]* y="([\d.]+)"[^>]* height="([\d.]+)"/g)].map(m => [m[1], +(+m[2]).toFixed(2), +(+m[3]).toFixed(2)]);
   const {mini} = charts.LittleDaysCharts;
   // A duration has no unit floor: half-scale is 10 percent of usual (43 min). +20 min is 20 / 43 of the 23-unit half (48-unit drawing, card mix 2026-11-19);
-  // +10 min (7.2 units) is raised to the 8-unit minimum. A past day equal to usual is an 8-unit outlined box centered on the line
-  // at 24 (the outline sits 1 unit inside it). G2 (review 2026-11-19) failed before: the equal day was a 2-unit dash.
-  assert.deepEqual(heights(mini([{value:430}, {value:450, today:true}], 430, 'x', 0)), [['past same', 21, 6], ['today', 13.3, 10.7]]);
-  assert.deepEqual(heights(mini([{value:440, today:true}, {value:430, today:true}], 430, 'x', 0)), [['today', 16, 8], ['today same', 20, 8]]);
+  // +10 min (7.2 units) is raised to the 8-unit minimum. A day equal to usual is a 5-unit pill centered on the line at 24 (outlined 3-unit inner box for past days),
+  // clearly thinner than an 8-unit deviation bar so equal days never mimic "+1 over" bars.
+  assert.deepEqual(heights(mini([{value:430}, {value:450, today:true}], 430, 'x', 0)), [['past same', 22.5, 3], ['today', 13.3, 10.7]]);
+  assert.deepEqual(heights(mini([{value:440, today:true}, {value:430, today:true}], 430, 'x', 0)), [['today', 16, 8], ['today same', 21.5, 5]]);
   // A count has a floor of 2: one feed over a usual 1 fills half of the half.
   assert.deepEqual(heights(mini([{value:2, today:true}], 1, 'x', 2)), [['today', 12.5, 11.5]]);
   // Less than usual draws down from the line; a day with no record (null) draws nothing.

@@ -133,36 +133,37 @@ def flow_second_tap(browser, base, kind):
 
 
 def flow_bar_places(browser, base, kind):
-    """Failure case 2: the pinned bar exists only on Home with no form open."""
+    """Failure case 2: no pinned Stop dock exists outside forms; Stop lives inside .run-card on Home only."""
     page = open_running(browser, base, kind)
-    bar = "document.querySelectorAll('.main > .dock, .dock:not(.in-sheet)').length"
-    check(f'{kind} running: the bar shows on Home', page.evaluate(bar) == 1)
+    dock = "document.querySelectorAll('.main > .dock, .dock:not(.in-sheet)').length"
+    card_stop = "document.querySelectorAll('.run-card .feed-stop, .run-card .sleep-stop').length"
+    check(f'{kind} running: Home shows Stop inside the running card and no pinned dock', page.evaluate(dock) == 0 and page.evaluate(card_stop) == 1)
     for tab in ('log', 'charts', 'photos', 'more'):
         page.evaluate(f"S.tab='{tab}';render()")
-        check(f'{kind} running: no pinned bar on {tab}', page.evaluate(bar) == 0)
+        check(f'{kind} running: no pinned dock or running-card Stop on {tab}', page.evaluate(dock) == 0 and page.evaluate(card_stop) == 0)
     page.evaluate("S.tab='home';render()")
     for label, js in (('settings', "{kind:'settings'}"), ('Log something else', "{kind:'more'}"), ('note', "{kind:'note'}"), ('photo', "{kind:'note',photoOnly:true}"), ('sleep', "{kind:'sleep'}")):
         page.evaluate(f"S.sheet={js};render()")
-        check(f'{kind} running: no pinned bar behind the {label} form', page.evaluate(bar) == 0)
+        check(f'{kind} running: no pinned dock behind the {label} form and main is inert', page.evaluate(dock) == 0 and page.evaluate("!!document.querySelector('.main[inert]')"))
         page.evaluate("S.sheet=null;render()")
     page.context.close()
 
 
 def flow_home_bar(browser, base, kind):
-    """Failure case 3: on Home the bar still asks and stops; a tap just after a form closes is ignored; a tap after 400 ms works."""
+    """Failure case 3: on Home the running-card Stop still asks and stops; a tap just after a form closes is ignored; a tap after 400 ms works."""
     page = open_running(browser, base, kind)
-    button = page.locator('.dock .feed-stop, .dock .sleep-stop')
+    button = page.locator('.run-card .feed-stop, .run-card .sleep-stop')
     tap(page, button)
-    check(f'{kind} running: the Home bar asks the Stop question', confirm_open(page) and running(page, kind))
+    check(f'{kind} running: the running card Stop asks the Stop question', confirm_open(page) and running(page, kind))
     tap(page, page.locator('[data-act="stop-keep"]'))
     check(f'{kind} running: Keep leaves the timer running', not confirm_open(page) and running(page, kind))
     tap(page, page.locator('.tile[data-act="open-dia"]'))
     tap(page, page.locator('[data-sheet] [data-act="cancel"]'))
     tap(page, button)
-    check(f'{kind} running: a bar tap right after a form closes is ignored', not confirm_open(page))
+    check(f'{kind} running: a Stop tap right after a form closes is ignored', not confirm_open(page))
     page.wait_for_timeout(500)
     tap(page, button)
-    check(f'{kind} running: a bar tap after the guard asks the question', confirm_open(page))
+    check(f'{kind} running: a Stop tap after the guard asks the question', confirm_open(page))
     page.context.close()
 
 
@@ -176,7 +177,7 @@ def flow_safe_bar_buttons(browser, base):
     page.locator('.tile[data-act="open-sleep"]').wait_for()
     tap(page, page.locator('.tile[data-act="open-dia"]'))
     tap(page, page.locator('[data-sheet] [data-act="cancel"]'))
-    page.locator('.dock [data-act="open-feed"]').click()
+    page.locator('.run-card .feed-stop[data-act="open-feed"]').click()
     page.wait_for_timeout(100)
     check('Finish bottle acts right after a form closes (the Feed form opens)', page.evaluate('S.sheet?.kind') == 'feed')
     page.context.close()
@@ -185,10 +186,10 @@ def flow_safe_bar_buttons(browser, base):
     seen = []
     page.on('request', lambda r: seen.append(r.url) if '/timers/sleep/resume' in r.url else None)
     page.evaluate("() => { S.sleepRun = null; S.run = null; S.sleepPaused = {id: 'p1', t0: 700, startedAt: '2026-11-10T11:30:00-06:00', by: 'Rowan', nap: true}; render(); }")
-    page.locator('.resume-bar').wait_for()
+    page.locator('.run-card .resume-bar').wait_for()
     page.evaluate("act('open-more')")
     page.evaluate("act('cancel')")
-    page.locator('.resume-bar').click()
+    page.locator('.run-card .resume-bar').click()
     page.wait_for_timeout(300)
     check(f'Resume sleep acts right after a form closes ({len(seen)} request)', len(seen) == 1)
     page.context.close()

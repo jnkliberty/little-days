@@ -66,8 +66,8 @@ globalThis.LittleDaysCharts = (() => {
   // Daily rhythm: one row for each chart day, from 7 AM to 7 AM. The night band is 7 PM to 7 AM, the right half of the row.
   // A row is {label, today, sleep: [[from, to]] (minutes after 7 AM), feeds: [{t (minutes after 7 AM), kind}], until (minutes drawn), empty (words or '')}.
   function rhythm(w, rows, axis, label) {
-    const L = 52, pw = w - L, rh = 32, top = 28, n = rows.length, h = top + n * rh + 4, X = m => L + pw * m / 1440;
-    let out = `<rect x="${X(720)}" y="${top}" width="${w - X(720)}" height="${n * rh}" fill="var(--chart-night)"/>`;
+    const L = 58, R = 6, pw = w - L - R, rh = 32, top = 28, n = rows.length, h = top + n * rh + 4, X = m => L + pw * m / 1440;
+    let out = `<rect x="${X(720)}" y="${top}" width="${w - R - X(720)}" height="${n * rh}" fill="var(--chart-night)"/>`;
     out += axis.map(([m, text, anchor]) => `<text x="${X(m)}" y="16" text-anchor="${anchor}">${text}</text>`).join('');
     rows.forEach((r, d) => {
       const y = top + d * rh;
@@ -101,7 +101,8 @@ globalThis.LittleDaysCharts = (() => {
     const end = m.points[m.points.length - 1];
     if (m.points.length > 1) out += `<path d="M${m.points.map(p => `${X(p.week)} ${Y(p.value)}`).join('L')}" fill="none" stroke="var(--chart-line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     out += m.points.map(p => `<circle cx="${X(p.week)}" cy="${Y(p.value)}" r="5" fill="var(--chart-line)" stroke="var(--card)" stroke-width="2"/>`).join('');
-    out += `<text class="val" x="${Math.max(L + 24, X(end.week) - 4)}" y="${Y(end.value) - 12}" text-anchor="end">${words.name}</text>`;
+    const ex = X(end.week), leftHalf = ex < L + (w - L - R) * 0.45;
+    out += `<text class="val" x="${leftHalf ? Math.max(L, ex - 4) : Math.min(w - R, ex + 4)}" y="${Math.max(16, Y(end.value) - 12)}" text-anchor="${leftHalf ? 'start' : 'end'}">${words.name}</text>`;
     out += `<text x="${L}" y="${h - 8}">${words.birth}</text><text x="${X(m.weeks / 2)}" y="${h - 8}" text-anchor="middle">${words.mid}</text><text x="${X(m.weeks)}" y="${h - 8}" text-anchor="end">${words.end}</text>`;
     return svg(w, h, label, out);
   }
@@ -139,7 +140,7 @@ globalThis.LittleDaysCharts = (() => {
     bars.forEach((b, i) => {
       if (b.value == null) return;
       const x = i * band + (band - bw) / 2, d = b.value - usual;
-      if (Math.abs(d) < 0.5) { out += column(b, x, bw, mid - 4, mid + 4, ' same'); return; }
+      if (Math.abs(d) < 0.5) { out += column(b, x, bw, mid - 2.5, mid + 2.5, ' same'); return; }
       const y = mid - Math.sign(d) * Math.max(8, Math.abs(d) * k);
       out += column(b, x, bw, Math.min(y, mid), Math.max(y, mid));
     });

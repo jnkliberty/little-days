@@ -37,7 +37,7 @@ function foodStatus(item) {
 function foodTile(item) {
   const known=!S.foodLoading&&!S.foodError,status=known?item.status:'unknown';
   const mark={liked:'✓',disliked:'×',tried:'—','not-tried':'○',unknown:'?'}[status];
-  const picture=item.image?`<img src="${esc(item.image)}" alt="" width="56" height="56">`:`<span class="food-custom-image" aria-hidden="true">${ic('solids')}</span>`;
+  const picture=item.image?`<img src="${esc(item.image)}" alt="" width="56" height="56" loading="lazy" decoding="async">`:`<span class="food-custom-image" aria-hidden="true">${ic('solids')}</span>`;
   const arg=item.id||item.name[0];
   return `<button type="button" class="food-tile" data-act="food-select" data-arg="${esc(arg)}">${picture}<span class="food-name">${esc(item.name[S.lang==='es'?1:0])}</span><span class="food-status food-${status}"><span aria-hidden="true">${mark}</span> ${esc(foodStatus(item))}</span></button>`;
 }

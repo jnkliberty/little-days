@@ -141,8 +141,10 @@ def audit_sleep(page, tag, lang):
     check(f'{tag}: the sleep drawing has 7 outlined past boxes filled with the card color and 1 solid today',
           len(fills) == 7 and all(f == card_fill for f in fills) and card.locator('svg rect.today').count() == 1
           and card.locator('svg line.usual').count() == 1)
-    heights = card.locator('svg rect.past, svg rect.today').evaluate_all('els => els.map(e => +e.getAttribute("height") + (e.classList.contains("past") ? 2 : 0))')
-    check(f'{tag}: every column is at least 8 drawing units tall: {heights}', heights and min(heights) >= 8 - 1e-6)
+    dev_heights = card.locator('svg rect.past:not(.same), svg rect.today:not(.same)').evaluate_all('els => els.map(e => +e.getAttribute("height") + (e.classList.contains("past") ? 2 : 0))')
+    same_heights = card.locator('svg rect.same').evaluate_all('els => els.map(e => +e.getAttribute("height") + (e.classList.contains("past") ? 2 : 0))')
+    check(f'{tag}: every deviation column is at least 8 units and equal-to-usual pills are 5 units: dev={dev_heights}, same={same_heights}',
+          dev_heights and min(dev_heights) >= 8 - 1e-6 and all(abs(h - 5) < 1e-6 for h in same_heights))
     usual, span, today = WORDS[lang][:3]
     foot = card.locator('.viz-foot span').all_inner_texts()
     check(f'{tag}: the labels are "{usual}", "{span}" and "{today}", with no weekday letters',
@@ -297,8 +299,8 @@ def audit_fixed_height(browser, base, engine):
 def audit_sleep_dock(browser, base, engine, width, height, inset, lang):
     page = open_home_at(browser, base, lang, width, height, portrait=False)
     try:
-        # Desktop browser engines report zero safe-area insets. Reserve the iPhone system bars.
-        page.add_style_tag(content=f'.page{{padding-top:{inset}px;padding-bottom:34px}}')
+        # Desktop browser engines report zero safe-area insets. Mock the real iPhone PWA safe-area custom properties.
+        page.add_style_tag(content=f':root{{--safe-top:{inset}px;--safe-bottom:34px}}')
         ask = {'id': 'sample-cry', 'occurredAt': AT.isoformat()}
         page.route('**/api/cries?home=1', lambda r: r.fulfill(json={'ask': ask, 'sound': 'off'}))
         page.route('**/api/cries/sample-cry', lambda r: r.fulfill(json={'changed': True}))
@@ -315,13 +317,13 @@ def audit_sleep_dock(browser, base, engine, width, height, inset, lang):
         question = page.locator('.cry-ask')
         question.wait_for()
         reference = question.bounding_box()
-        dock_top = page.locator('.dock').bounding_box()['y']
+        tabbar_box = page.locator('.tabbar').bounding_box()
+        check(f'{engine} {lang} {width}: tab bar bleeds to viewport bottom with no pinned Home dock (bottom={tabbar_box["y"]+tabbar_box["height"]:.0f}/{height})',
+              abs((tabbar_box['y'] + tabbar_box['height']) - height) <= 1 and page.locator('.dock:not(.in-sheet)').count() == 0 and page.locator('.run-card .sleep-stop').count() == 1)
         crying_bottom = page.locator('.cry-home').evaluate('e => e.getBoundingClientRect().bottom')
         # Home keeps its normal spacing (2026-11-20): spare screen height must not spread into the gaps.
         check(f'{engine} {lang} {width}: the cry question sits 16 px under the Crying row '
               f'(gap {reference["y"]-crying_bottom:.0f})', abs(reference['y'] - crying_bottom - 16) <= 1)
-        # With the 56 px bottom tab bar plus Stop sleep docked together, even a 440 x 956 phone scrolls slightly when a timer runs;
-        # without a running timer, the whole insight card clears the bottom tab bar on 440 x 956 and 390 x 844.
         with page.expect_response(lambda r: r.url.endswith('/api/cries/sample-cry')) as skipped:
             page.locator('[data-act="cry-ask-skip"]').click()
         assert skipped.value.ok
@@ -334,21 +336,47 @@ def audit_sleep_dock(browser, base, engine, width, height, inset, lang):
         boxes = controls.evaluate_all('els => els.map(e => {const r=e.getBoundingClientRect(); return [r.bottom,r.height]})')
         check(f'{engine} {lang} {width}: all three insight buttons keep 48 px ({boxes})',
               len(boxes) == 3 and all(h >= 48 for _, h in boxes))
-        height = page.locator('.insight').bounding_box()['height']
+        card_h = page.locator('.insight').bounding_box()['height']
         show(page, 'trend:sleep:baseline')
         check(f'{engine} {lang} {width}: the longer sleep verdict keeps the card height',
-              page.locator('.insight').bounding_box()['height'] == height)
+              page.locator('.insight').bounding_box()['height'] == card_h)
         if lang == 'en' and width == 440:
-            # With no running timer, the full insight card sits cleanly above the bottom tab bar.
-            no_run = page.evaluate("""() => {
+            # Owner decision (2026-12-02): Stop sleep lives inside .run-card, so even WITH sleep running on 440 x 956 PWA,
+            # the full standard-height (264 px) insight card clears the bottom tab bar cleanly, and without a running timer
+            # even a 2-line wrapped verdict clears the tab bar cleanly.
+            with_run = page.evaluate("""() => {
+                const orig = factPool;
+                const oneLine = orig().map(f => f.id.startsWith('trend:sleep:baseline') ? {...f, headline:'About usual'} : f);
+                factPool = () => oneLine; render();
+                const c1 = document.querySelector('.insight').getBoundingClientRect();
+                const bar1 = document.querySelector('.tabbar').getBoundingClientRect();
+                factPool = orig;
                 const prev = S.sleepRun; S.sleepRun = null; render();
-                const c = document.querySelector('.insight').getBoundingClientRect();
-                const bar = document.querySelector('.tabbar').getBoundingClientRect();
+                const c2 = document.querySelector('.insight').getBoundingClientRect();
+                const bar2 = document.querySelector('.tabbar').getBoundingClientRect();
                 S.sleepRun = prev; render();
-                return {gap: Math.round(bar.top - c.bottom)};
+                return {runGap: Math.round(bar1.top - c1.bottom), runCardH: Math.round(c1.height), idleGap: Math.round(bar2.top - c2.bottom)};
             }""")
-            check(f'{engine} {lang} {width}: without a running timer the insight card clears the bottom tab bar (gap {no_run["gap"]})',
-                  no_run['gap'] >= 8)
+            check(f'{engine} {lang} {width}: WITH sleep running on 440x956 PWA the full 264 px insight card clears the tab bar ({with_run})',
+                  with_run['runGap'] >= 8 and with_run['runCardH'] >= 260 and with_run['idleGap'] >= 8)
+            # Form footer and Confirm dialog apply 1x safe-bottom (34 px), never doubled (68 px), flush to viewport bottom.
+            page.evaluate("act('open-dia')")
+            foot_check = page.evaluate("""() => {
+                const foot = document.querySelector('.formscreen.with-save > .sh-foot');
+                const fr = foot.getBoundingClientRect();
+                return {footBottom: Math.round(fr.bottom), footPad: Math.round(parseFloat(getComputedStyle(foot).paddingBottom))};
+            }""")
+            page.evaluate("act('cancel'); act('stop-sleep')")
+            page.wait_for_timeout(240)
+            conf_check = page.evaluate("""() => {
+                const conf = document.querySelector('.overlay > .confirm');
+                const cr = conf.getBoundingClientRect();
+                return {confBottom: Math.round(cr.bottom), confPad: Math.round(parseFloat(getComputedStyle(conf).paddingBottom))};
+            }""")
+            page.evaluate("act('stop-keep')")
+            check(f'{engine} {lang} {width}: form footer and confirm apply 1x safe-bottom flush to bottom ({foot_check}, {conf_check})',
+                  abs(foot_check['footBottom'] - height) <= 1 and foot_check['footPad'] == 46
+                  and abs(conf_check['confBottom'] - height) <= 1 and conf_check['confPad'] == 58)
         align = page.evaluate('''() => { const c = document.querySelector('.insight').getBoundingClientRect(),
           ico = document.querySelector('.insight .fact-content .ico').getBoundingClientRect(),
           h = document.querySelector('.insight .fact-content h2').getBoundingClientRect(),

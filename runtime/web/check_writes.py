@@ -181,9 +181,9 @@ def audit_start_times(page, state):
     check("Started earlier? stays hidden until it is tapped", page.locator('[data-sheet] [data-fid="earlyClock"]').count() == 0 and page.locator('[data-sheet] [data-act="early"]').count() == 1)
     page.locator('[data-sheet] [data-act="early"]').evaluate("el => el.click()")
     page.locator('[data-fid="earlyClock"]').fill("9:00")
-    page.locator('[data-fid="earlyPeriod"]').select_option("AM")
+    set_period(page, "early", "AM")
     check("a start over 12 hours ago turns Start sleep off and says why", page.locator('[data-sheet] [data-act="sleep-start"]:disabled').count() == 1 and hint() == "Choose a time in the last 12 hours.")
-    page.locator('[data-fid="earlyPeriod"]').select_option("PM")
+    set_period(page, "early", "PM")
     page.locator('[data-fid="earlyClock"]').fill("9:35")
     check("a start 25 minutes ago turns Start sleep on again", page.locator('[data-sheet] [data-act="sleep-start"]:enabled').count() == 1 and hint() == "")
     start_button().click()
@@ -193,14 +193,14 @@ def audit_start_times(page, state):
 
     page.evaluate("() => {S.sheet=null;act('open-sleep');render();}")
     page.locator('[data-sheet] [data-act="change-start"]').click()
-    check("Change start shows the timer's current start", page.locator('[data-fid="earlyClock"]').input_value() == "9:35" and page.locator('[data-fid="earlyPeriod"]').input_value() == "PM")
+    check("Change start shows the timer's current start", page.locator('[data-fid="earlyClock"]').input_value() == "9:35" and page.locator('[data-act="clock-period"][data-arg="early:PM"]').get_attribute("aria-pressed") == "true")
     save_start = page.locator('[data-sheet] [data-act="save"]')
     assert save_start.count() == 1, "A running nap needs Save in the header while its start time is edited"
     check("the nap correction names its action Save start", save_start.inner_text() == "Save start")
     page.locator('[data-fid="earlyClock"]').fill("9:00")
-    page.locator('[data-fid="earlyPeriod"]').select_option("AM")
+    set_period(page, "early", "AM")
     check("an old start gives the same specific reason beside Save and the clock", save_start.is_disabled() and page.locator('[data-save-hint]').inner_text() == hint() == "Choose a time in the last 12 hours.")
-    page.locator('[data-fid="earlyPeriod"]').select_option("PM")
+    set_period(page, "early", "PM")
     page.locator('[data-fid="earlyClock"]').fill("invalid")
     check("a running nap's header Save rejects an invalid start", save_start.is_disabled() and bool(hint()))
     page.locator('[data-fid="earlyClock"]').fill("9:30")
@@ -436,7 +436,7 @@ def audit_switch_time(page, state):
         link.first.click()
         clock = page.locator('[data-sheet] [data-fid="earlyClock"]')
         clock.fill("9:35")
-        page.locator('[data-fid="earlyPeriod"]').select_option("PM")
+        set_period(page, "early", "PM")
         save = page.get_by_role("button", name="Save", exact=True)
         at_start = save.is_disabled()
         clock.fill("9:30")
@@ -547,7 +547,7 @@ def audit_switch_review_r2(page, state):
     open_feed_adjustments(page)
     page.locator('[data-sheet] [data-act="switch-earlier"]').click()
     page.locator('[data-fid="earlyClock"]').fill("9:50")
-    page.locator('[data-fid="earlyPeriod"]').select_option("PM")
+    set_period(page, "early", "PM")
     page.get_by_role("button", name="Pump", exact=True).click()
     hidden = page.locator('[data-sheet] [data-fid="earlyClock"]').count() == 0
     starts = []
@@ -943,7 +943,7 @@ def audit_short_split(page, local, entry, sent, mode):
     log_split(page)
     assert page.locator('[data-fid="wokeClock"]').input_value() == "10:02"
     assert page.locator('[data-fid="sleptClock"]').input_value() == "10:03"
-    assert page.locator('[data-fid="wokePeriod"]').input_value() == "PM"
+    assert page.locator('[data-act="clock-period"][data-arg="woke:PM"]').get_attribute("aria-pressed") == "true"
     page.set_viewport_size({"width": 390, "height": 844})
     evidence = ROOT.parent.parent / ".evidence"
     engine = browser_engine()
@@ -979,13 +979,20 @@ def audit_edit_delete(page, local, entry, sent, mode):
     page.evaluate("id => {S.permissions.resources[id.split(':')[0]].delete=true;render();}", entry["id"])
     button = page.locator('[data-act="delete-entry"]')
     assert button.count() == 1, "Delete is missing"
-    page.once("dialog", lambda dialog: dialog.dismiss())
-    button.click()
-    assert not sent
-    page.once("dialog", lambda dialog: dialog.accept())
-    button.click()
-    page.wait_for_function("!S.busy")
-    assert sent[-1]["method"] == "DELETE" and sent[-1]["url"].endswith(entry["id"].replace(":", "%3A"))
+    native_dialogs = []
+    on_dlg = lambda d: (native_dialogs.append(d.type), d.dismiss())
+    page.on("dialog", on_dlg)
+    try:
+        button.click()
+        assert not native_dialogs and page.locator('.confirm [data-act="delete-confirm-keep"]').count() == 1, "Expected in-app confirm dialog"
+        page.locator('.confirm [data-act="delete-confirm-keep"]').click()
+        assert not sent and page.locator('.confirm').count() == 0
+        button.click()
+        page.locator('.confirm [data-act="delete-confirm-go"]').click()
+        page.wait_for_function("!S.busy")
+        assert not native_dialogs and sent[-1]["method"] == "DELETE" and sent[-1]["url"].endswith(entry["id"].replace(":", "%3A"))
+    finally:
+        page.remove_listener("dialog", on_dlg)
     page.evaluate("id => {S.permissions.resources[id.split(':')[0]].delete=false;act('edit',id);render();}", entry["id"])
     assert page.locator('[data-act="delete-entry"]').count() == 0
 
@@ -1008,8 +1015,8 @@ def audit_r1_delete_id(page, local, entry, sent, mode):
     first = log_save(page, sent)
     page.evaluate("() => {S.permissions.resources.feedings.delete=true;render();}")
     mode["status"] = 200
-    page.once("dialog", lambda dialog: dialog.accept())
     page.locator('[data-act="delete-entry"]').click()
+    page.locator('.confirm [data-act="delete-confirm-go"]').click()
     page.wait_for_function("!S.busy")
     assert sent[-1]["method"] == "DELETE" and sent[-1]["operationId"] != first["operationId"], sent
     assert page.evaluate("S.sheet === null")

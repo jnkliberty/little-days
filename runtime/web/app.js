@@ -5,7 +5,7 @@ const W = {
   fcFeed:['Feed forecast','Pronóstico de toma'], fcNap:['Nap forecast','Pronóstico de siesta'], fcBasis:['From her last 7 days','Según sus últimos 7 días'], fcPassed:['Window passed','La ventana ya pasó'], fcNow:['Now','Ahora'],
   fcRange:[(a,b)=>`${a} to ${b}`,(a,b)=>`${a} a ${b}`],
   fcAskFeed:[r=>`Why is her next feed forecast for ${r}?`,r=>`¿Por qué se pronostica su próxima toma de ${r}?`], fcAskNap:[r=>`Why is her next nap forecast for ${r}?`,r=>`¿Por qué se pronostica su próxima siesta de ${r}?`],
-  fcSetH:['Home','Inicio'], fcSetL:['Feed and nap forecasts','Pronósticos de toma y siesta'], fcOn:['On','Activado'], fcOff:['Off','Desactivado'],
+  fcSetH:['Forecasts','Pronósticos'], fcSetL:['Feed and nap forecasts','Pronósticos de toma y siesta'], fcOn:['On','Sí'], fcOff:['Off','No'],
   factEmpty:['A little more to discover','Hay más por descubrir'], factEmptyBody:['Facts will appear as her age and care records become available.','Los datos aparecerán cuando estén disponibles su edad y sus registros de cuidado.'],
   askAbout:[name=>`Ask AI about ${name}`,name=>`Preguntar a IA sobre ${name}`], aiNotice:['Not medical advice. For urgent symptoms, call your doctor or your local emergency number.','No es consejo médico. Con síntomas urgentes, llame a su médico o al número de emergencias.'],aiBlank:[name=>`What would you like to know about ${name}?`,name=>`¿Qué le gustaría saber sobre ${name}?`],
   aiSend:['Send','Enviar'], aiWaiting:['Reading her records…','Consultando sus registros…'], aiSources:['Sources','Fuentes'],
@@ -45,7 +45,7 @@ const W = {
   chartNight: ['Night, 7 PM to 7 AM', 'Noche, de 7 p. m. a 7 a. m.'],
   normalLink: ['Is this normal?', '¿Es normal?'], normalKey: ['Typical for her age', 'Típico para su edad'],
   normalLast: [n => n === 1 ? 'Her last full day' : `Her last ${n} full days`, n => n === 1 ? 'Su último día completo' : `Sus últimos ${n} días completos`], normalSource: ['Source', 'Fuente'],
-  normalTypical: [a => `Typical at ${a}`, a => /^1 /.test(a) ? `Típico con ${a}` : `Típico a los ${a}`], normalDays: [n => `${n} ${n === 1 ? 'day' : 'days'}`, n => `${n} ${n === 1 ? 'día' : 'días'}`], normalMonths: [n => `${n} months`, n => `${n} meses`],
+  normalTypical: [a => `Typical at ${a}`, a => /^1 /.test(a) ? `Típico con ${a}` : `Típico a los ${a}`], normalDays: [n => `${n} ${n === 1 ? 'day' : 'days'}`, n => `${n} ${n === 1 ? 'día' : 'días'}`], normalMonths: [n => `${n} ${n === 1 ? 'month' : 'months'}`, n => `${n} ${n === 1 ? 'mes' : 'meses'}`],
   normalRange: [(a, b) => `${a} to ${b} a day`, (a, b) => `${a} a ${b} al día`], normalRangeH: [(a, b) => `${a} to ${b} h a day`, (a, b) => `${a} a ${b} h al día`],
   normalAtLeast: [(a, b) => `At least ${a} to ${b} a day`, (a, b) => `Al menos ${a} a ${b} al día`],
   normal_below: ['Below the typical range for her age.', 'Por debajo del rango típico para su edad.'],
@@ -168,6 +168,8 @@ const W = {
   // Timeline (look match)
   tlOther: ['Other', 'Otros'], tlEarlier: ['Show the day before', 'Ver el día anterior'], tlNothing: ['Nothing logged this day.', 'No hay registros este día.'], tlSearchLabel: ['Search the timeline', 'Buscar en el historial'], tlCloseSearch: ['Close search', 'Cerrar búsqueda'],
   tlSearchHint: ['Search by word, such as bottle or Sam.', 'Busque por palabra, como biberón o Sam.'], tlNoRecords: ['No records match.', 'Ningún registro coincide.'],
+  tlSearchScope: [d => `Searching loaded days since ${d}.`, d => `Buscando en los días cargados desde el ${d}.`], tlLoadMoreWeek: ['Load 7 more days', 'Cargar 7 días más'],
+  moreHealth: ['Health', 'Salud'], moreDaily: ['Daily & milestones', 'Día y logros'], moreNotes: ['Notes & family', 'Notas y familia'],
   tlNoType: [w => `No ${w} records this day.`, w => `No hay registros de ${w} este día.`],
   tlNight: ['Night sleep', 'Sueño nocturno'], tlOf: ['of', 'de'], tlTo: ['to', 'a'], tlMidnight: ['Midnight', 'Medianoche'],
   tlWetDirty: ['Wet and dirty', 'Pipí y popó'], tlRunning: ['Running', 'En curso'],
@@ -177,14 +179,14 @@ const t = (k, ...a) => { const v = W[k][S.lang === 'es' ? 1 : 0]; return typeof 
 const tt = (grp, k) => W[grp][k][S.lang === 'es' ? 1 : 0];
 
 function shellBrandHTML(){return `<div class="shell-brand">${LittleDaysBunny.svg('shell-bunny').replace(' data-idle','')}<span class="shell-brand-name">Little Days</span></div>`;}
-function childSetupHTML(){if(!resourceAllowed('children','add'))return `<div class="shell-card" role="status" lang="${S.lang}">${shellBrandHTML()}<h1>${t('setupTitle')}</h1><p>${t('waitingProfile')}</p></div>`;const d=S.setupDraft||{};return `<form class="shell-card" id="child-form" lang="${S.lang}">${shellBrandHTML()}<h1>${t('setupTitle')}</h1><label>${t('firstName')}<input name="firstName" maxlength="255" value="${esc(d.firstName||'')}" required ${S.busy?'disabled':''}></label><label>${t('birthDate')}<input name="birthDate" type="date" min="${dayISO(-1095)}" max="${dayISO(0)}" value="${esc(d.birthDate||'')}" required ${S.busy?'disabled':''}></label><label>${t('dueDate')}<input name="dueDate" type="date" value="${esc(d.dueDate||'')}" ${S.busy?'disabled':''}></label><button class="btn solid" type="submit" ${S.busy?'disabled':''}>${S.busy?t('saving'):t('saveChild')}</button></form>`;}
+function childSetupHTML(){if(!resourceAllowed('children','add'))return `<div class="shell-card" role="status" lang="${S.lang}">${shellBrandHTML()}<h1>${t('setupTitle')}</h1><p>${t('waitingProfile')}</p></div>`;const d=S.setupDraft||{};return `<form class="shell-card" id="child-form" lang="${S.lang}">${shellBrandHTML()}<h1>${t('setupTitle')}</h1><label>${t('firstName')}<input name="firstName" maxlength="255" autocomplete="given-name" autocapitalize="words" enterkeyhint="next" value="${esc(d.firstName||'')}" required ${S.busy?'disabled':''}></label><label>${t('birthDate')}<input name="birthDate" type="date" min="${dayISO(-1095)}" max="${dayISO(0)}" value="${esc(d.birthDate||'')}" required ${S.busy?'disabled':''}></label><label>${t('dueDate')}<input name="dueDate" type="date" value="${esc(d.dueDate||'')}" ${S.busy?'disabled':''}></label><button class="btn solid" type="submit" ${S.busy?'disabled':''}>${S.busy?t('saving'):t('saveChild')}</button></form>`;}
 // S.people holds names from GET /api/session or person objects from the family state; the picker shows names.
 // Two steps: the household passcode first, then the adult names that the server returns for a correct passcode.
 // The passcode stays in memory only, never in the page, and is dropped when the sign-in finishes.
 let householdPasscode='';
 function loginHTML() {
   const error=S.message?`<p class="shell-error" role="alert">${ic('warn')}${esc(S.message)}</p>`:'';
-  if(!S.people.length)return `<form class="shell-card shell-signin" id="passcode-form" lang="${S.lang}">${shellBrandHTML()}<h1>${t('passcodeTitle')}</h1>${error}<label>${t('passcodeLabel')}<input name="passcode" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><button class="btn solid" type="submit">${t('signInGo')}</button></form>`;
+  if(!S.people.length)return `<form class="shell-card shell-signin" id="passcode-form" lang="${S.lang}">${shellBrandHTML()}<h1>${t('passcodeTitle')}</h1>${error}<label>${t('passcodeLabel')}<input name="passcode" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" enterkeyhint="go" spellcheck="false" required></label><button class="btn solid" type="submit">${t('signInGo')}</button></form>`;
   return `<form class="shell-card shell-signin" id="login-form" lang="${S.lang}">${shellBrandHTML()}<h1>${t('signIn')}</h1>${error}<label>${t('username')}<select name="username" required>${S.people.map(personName).filter(Boolean).map(person=>`<option value="${esc(person)}"${person===S.loginUser?' selected':''}>${esc(shownName(person))}</option>`).join('')}</select></label><button class="btn solid" type="submit">${t('signInGo')}</button></form>`;
 }
 // With the passcode off (S.passcodeOff, from the server), the picker comes back with fresh names. With no answer, the connection screen
@@ -583,7 +585,7 @@ document.addEventListener('submit',async ev=>{
   if(ev.target.id!=='login-form')return;ev.preventDefault();
   await submitLogin(ev.target);
 });
-document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-shell],[data-setting="night"],[data-setting][data-value]');if(!b)return;if(b.dataset.value&&b.dataset.setting){if(S.auth==='ready'){const v={lang:S.lang,units:unitsOf(),palette:S.pal,night:S.night};v[b.dataset.setting]=b.dataset.value;await persistPreferences(v);}return;}if(b.dataset.shell==='retry')boot();if(b.dataset.shell==='logout'){resetChat();S.auth='loading';render();try{await LittleDaysAPI.logout();await LittleDaysAlertsUI.unsubscribeOnLogout();S.sheet=null;S.drafts={};window.location.reload();}catch(error){S.auth='error';S.message=error.message||t('tryAgain');render();}}if(b.dataset.setting==='night')await persistPreferences({lang:S.lang,units:unitsOf(),palette:S.pal,night:!S.night});});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-shell],[data-setting="night"],[data-setting][data-value]');if(!b)return;if(b.dataset.value&&b.dataset.setting){if(S.auth==='ready'){const v={lang:S.lang,units:unitsOf(),palette:S.pal,night:S.night};v[b.dataset.setting]=b.dataset.setting==='night'?b.dataset.value==='on':b.dataset.value;await persistPreferences(v);}return;}if(b.dataset.shell==='retry')boot();if(b.dataset.shell==='logout'){resetChat();S.auth='loading';render();try{await LittleDaysAPI.logout();await LittleDaysAlertsUI.unsubscribeOnLogout();S.sheet=null;S.drafts={};window.location.reload();}catch(error){S.auth='error';S.message=error.message||t('tryAgain');render();}}if(b.dataset.setting==='night')await persistPreferences({lang:S.lang,units:unitsOf(),palette:S.pal,night:!S.night});});
 
 /* ---------- icons ---------- */
 const ICON = {
@@ -678,7 +680,7 @@ const TEXSHAPE = {  // one drawn shape per texture, so the word is never the onl
   hard: '<circle cx="11" cy="20" r="4.5"/><circle cx="24" cy="12" r="4.5"/><circle cx="37" cy="20" r="4.5"/>',
 };
 const TEXES = Object.keys(TEXSHAPE);
-const COLS = {yellow: '#E8C34A', green: '#5F8F45', brown: '#A8783F', black: '#23272B', red: '#B3262B', pale: '#EDEAE0'};
+const COLS = ['yellow', 'green', 'brown', 'black', 'red', 'pale'];
 
 /* ---------- state and clock ---------- */
 // English unless the person picks Español in Settings; the phone's language does not decide.
@@ -748,7 +750,9 @@ const clockAt=(h,m,p)=>`${+h||12}:${pad(m)} ${S.lang==='es'?(p==='PM'?'p. m.':'a
 const dateLabel = d => { const x = new Date(`${dayISO(d)}T12:00:00Z`); const mo = S.lang === 'es' ? ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return S.lang === 'es' ? `${x.getUTCDate()} ${mo[x.getUTCMonth()]}` : `${mo[x.getUTCMonth()]} ${x.getUTCDate()}`; };
 const kindWord = k => k === 'W' ? t('wet') : k === 'D' ? t('dirty') : t('both');
 
-const factMotion=matchMedia('(prefers-reduced-motion: reduce)'),factHover=matchMedia('(hover: hover)');
+const EASE_OUT='cubic-bezier(0.23, 1, 0.32, 1)',EASE_IN_OUT='cubic-bezier(0.77, 0, 0.175, 1)';
+const rubberband=(over,dim)=>dim?(over*dim*0.55)/(dim+0.55*Math.abs(over)):0;
+const factMotion=matchMedia('(prefers-reduced-motion: reduce)'),factHover=matchMedia('(hover: hover) and (pointer: fine)');
 const FACT_TEXT_MS=7000,FACT_GRAPH_MS=12000;
 let factMoved=false,factPaused=false,factTimer=null,factTimerId='',factTimerGraph=false,factTimerTotal=FACT_TEXT_MS,factTimerElapsed=0,factTimerStarted=0,factRedraw=false,factSwipeFacts=null;
 
@@ -892,29 +896,37 @@ function moveFact(direction,swipe=null,auto=false){
     outgoing.dataset.factOutgoing='';outgoing.style.pointerEvents='none';
     $('.fact-stack').append(outgoing);
     const distance=direction*$('.fact-content').offsetWidth;
-    const options={duration:220,easing:'cubic-bezier(0.23, 1, 0.32, 1)'};
+    const options={duration:220,easing:EASE_OUT};
     const exit=outgoing.animate([{transform:`translateX(${swipe.offset}px)`},{transform:`translateX(${-distance}px)`}],options);
     exit.onfinish=exit.oncancel=()=>{outgoing.remove();renderHomeCard();};
     $('.fact-content').animate([{transform:`translateX(${swipe.offset+distance}px)`},{transform:'translateX(0)'}],options);
-  }else if(!factMotion.matches)$('.fact-content')?.animate([{opacity:0.3,transform:`translateX(${direction*8}px)`},{opacity:1,transform:'translateX(0)'}],{duration:220,easing:'cubic-bezier(0.77, 0, 0.175, 1)'});
+  }else if(!factMotion.matches&&!keyboardInput)$('.fact-content')?.animate([{opacity:0.3,transform:`translateX(${direction*8}px)`},{opacity:1,transform:'translateX(0)'}],{duration:180,easing:EASE_OUT});
 }
 // A horizontal swipe on the insight card moves to the next or previous fact, as the arrows do (a manual move: the rotation stays paused).
 // A swipe is at least 40 px and more horizontal than vertical. The one click that can follow it (before the next press or key) is dropped, so it never presses Ask, View log or Source.
 const FACT_SWIPE_MIN=40;
 let factSwipe=null,factSwiped=false;
 const swipeDirection=(dx,dy)=>Math.abs(dx)>=FACT_SWIPE_MIN&&Math.abs(dx)>Math.abs(dy)?(dx<0?1:-1):0;
+const swipeVelocityDir=(dx,dy,dt)=>Math.abs(dx)>=16&&Math.abs(dx)>Math.abs(dy)&&dt>0&&Math.abs(dx)/dt>0.35?(dx<0?1:-1):0;
 function resetFactDrag(start){
+  start?.card?.classList.remove('insight-dragging');
   if(!start?.content.isConnected)return;
   const offset=getComputedStyle(start.content).transform;
   start.content.style.transform='';
-  if(!factMotion.matches&&offset!=='none')start.content.animate([{transform:offset},{transform:'translateX(0)'}],{duration:160,easing:'cubic-bezier(0.23, 1, 0.32, 1)'});
+  if(!factMotion.matches&&offset!=='none')start.content.animate([{transform:offset},{transform:'translateX(0)'}],{duration:160,easing:EASE_OUT});
 }
 const redrawAfterFactPress=()=>{if(factRedraw)requestAnimationFrame(()=>{const pending=factRedraw;factRedraw=false;if(pending==='full')render();else if(pending)renderHomeCard();});};
+function cancelFactSwipe(){
+  if(!factSwipe)return;
+  const start=factSwipe;factSwipe=null;try{if(start.card.hasPointerCapture?.(start.id))start.card.releasePointerCapture(start.id);}catch{}
+  resetFactDrag(start);redrawAfterFactPress();syncFactCarousel();
+}
 function endFactSwipe(ev){
   const start=factSwipe;
   if(!start||ev.pointerId!==start.id)return;
-  factSwipe=null;
-  const direction=start.content.isConnected?swipeDirection(ev.clientX-start.x,ev.clientY-start.y):0;
+  factSwipe=null;start.card.classList.remove('insight-dragging');try{if(start.card.hasPointerCapture?.(start.id))start.card.releasePointerCapture(start.id);}catch{}
+  const dx=ev.clientX-start.x,dy=ev.clientY-start.y,dt=performance.now()-start.t0;
+  const direction=start.content.isConnected?(swipeDirection(dx,dy)||swipeVelocityDir(dx,dy,dt)):0;
   if(!direction){resetFactDrag(start);redrawAfterFactPress();syncFactCarousel();return;}
   factSwiped=true;
   if(!start.several){resetFactDrag(start);redrawAfterFactPress();return;}
@@ -923,15 +935,17 @@ function endFactSwipe(ev){
 // iPhone Safari shows :active (the press) only on a page that listens for touches.
 document.addEventListener('touchstart',()=>{},{passive:true});
 document.addEventListener('pointerdown',ev=>{
+  if(!ev.isPrimary)return;
   factSwiped=false;
+  if(factSwipe)return;
   const card=ev.target.closest?.('.insight');
-  if(!ev.isPrimary||(ev.pointerType==='mouse'&&ev.button!==0)||!card)return;
+  if((ev.pointerType==='mouse'&&ev.button!==0)||!card)return;
   const content=card.querySelector('.fact-content'),transform=getComputedStyle(content).transform;
   const offset=transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
   content.getAnimations().forEach(a=>a.cancel());
   card.querySelectorAll('[data-fact-outgoing]').forEach(el=>el.remove());
   content.style.transform=factMotion.matches?'':`translateX(${offset}px)`;
-  factSwipe={id:ev.pointerId,x:ev.clientX,y:ev.clientY,offset,origin:offset,content,card,several:!!card.querySelector('.fact-navigation'),horizontal:false};
+  factSwipe={id:ev.pointerId,x:ev.clientX,y:ev.clientY,t0:performance.now(),offset,origin:offset,content,card,several:!!card.querySelector('.fact-navigation'),horizontal:false};
   syncFactCarousel();
 });
 document.addEventListener('pointermove',ev=>{
@@ -941,7 +955,7 @@ document.addEventListener('pointermove',ev=>{
   if(!start.horizontal){
     if(Math.abs(dy)>Math.max(6,Math.abs(dx))){factSwipe=null;resetFactDrag(start);redrawAfterFactPress();return;}
     if(Math.abs(dx)<=6||Math.abs(dx)<=Math.abs(dy))return;
-    start.horizontal=true;start.card.setPointerCapture(ev.pointerId);
+    start.horizontal=true;start.card.classList.add('insight-dragging');start.card.setPointerCapture(ev.pointerId);
     clearTimeout(factTimer);factTimer=null;
   }
   if(factMotion.matches||!start.several)return;
@@ -949,7 +963,9 @@ document.addEventListener('pointermove',ev=>{
   start.content.style.transform=`translateX(${start.offset}px)`;
 });
 document.addEventListener('pointerup',endFactSwipe);
-document.addEventListener('pointercancel',ev=>{if(factSwipe?.id===ev.pointerId){const start=factSwipe;factSwipe=null;resetFactDrag(start);redrawAfterFactPress();syncFactCarousel();}});
+document.addEventListener('pointercancel',ev=>{if(factSwipe?.id===ev.pointerId)cancelFactSwipe();});
+document.addEventListener('lostpointercapture',ev=>{if(factSwipe?.horizontal&&ev.target===factSwipe.card&&(!ev.pointerId||ev.pointerId===factSwipe.id))cancelFactSwipe();});
+window.addEventListener('blur',cancelFactSwipe);
 document.addEventListener('keydown',()=>{factSwiped=false;},true);
 document.addEventListener('click',ev=>{if(factSwiped){factSwiped=false;ev.stopImmediatePropagation();ev.preventDefault();}},true);
 function syncFactFill(card,total,elapsed,running,restart=false){
@@ -1082,7 +1098,7 @@ function chatHTML(){
   const c=S.chat,name=esc(babyName()),hasText=!!c.draft.trim();
   const status=c.checking?t('aiChecking'):c.available===false?t('aiUnavailable'):'';
   const blank=c.messages.length?'':`<p class="chat-blank">${LittleDaysBunny.svg('chat-blank-bunny')}${t('aiBlank',name)}</p>`;
-  const field=`<textarea id="ai-question" data-fid="ai-question" name="question" rows="1" maxlength="1200" placeholder="${t('askAI')}" aria-label="${t('askAbout',name)}"${c.loading?' readonly':''}>${esc(c.draft)}</textarea>`;
+  const field=`<textarea id="ai-question" data-fid="ai-question" name="question" rows="1" maxlength="1200" enterkeyhint="send" placeholder="${t('askAI')}" aria-label="${t('askAbout',name)}"${c.loading?' readonly':''}>${esc(c.draft)}</textarea>`;
   const send=`<button type="submit" class="chat-send" data-ai-send aria-label="${t('aiSend')}"${hasText?'':' hidden'}${!c.available||c.loading||!hasText?' disabled':''}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>`;
   return `<section class="chat-screen" aria-labelledby="chat-title">${blank}<div class="chat-thread" data-scroll role="log">${c.messages.map(chatTurnHTML).join('')}</div><p class="chat-notice">${t('aiNotice')}</p><p class="chat-status" role="status" aria-live="polite">${status}</p><form id="ai-form" class="chat-composer"><div class="chat-pill">${field}${send}</div></form></section>`;
 }
@@ -1099,7 +1115,7 @@ function homeHeader() {
   const date=new Intl.DateTimeFormat(S.lang==='es'?'es-MX':'en-US',{timeZone:LittleDaysZone.get(),weekday:'short',month:'short',day:'numeric'}).format(new Date()),age=ageText();
   return `<header class="top">${S.child?.portrait?`<img class="home-portrait" src="${esc(S.child.portrait)}" alt="">`:`<button type="button" class="bunny-btn" aria-label="${t('bunnyTap')}">${LittleDaysBunny.svg('home-bunny')}</button>`}<div><h1>${esc(babyName())}</h1>${age?`<p class="sub">${age}</p>`:''}</div><p class="sub when">${date}</p></header>`;
 }
-// R1: a card in the care color while a timer runs. It opens the same form as the tile, and the live time counts up in place.
+// R1: a card in the care color while a timer runs. Primary Stop/Resume lives inside the card (owner, 2026-12-02) so Home never stacks a Stop bar above the bottom tab bar.
 function runCardHTML(kind) {
   const feed=kind==='feed',paused=kind==='paused',r=feed?shownRun():paused?S.sleepPaused:shownRun(S.sleepRun);
   if(!r)return '';
@@ -1107,14 +1123,22 @@ function runCardHTML(kind) {
   if(paused){
     const who=personName(r.by),at=typeof r.pausedAt==='string'&&Number.isFinite(Date.parse(r.pausedAt))?clk(instantMinutes(r.pausedAt)):'';
     const sub=at?t('pausedAtBy',at,who&&esc(shownName(who))):who?t('pausedBy',esc(shownName(who))):'';
-    return `<section class="card run-card t-sleep" aria-label="${ft('paused')}" data-r="R1">${iconBare('moon')}<div><h2>${glyph('pause')}${ft('paused')}</h2>${sub?`<span class="sub">${sub}</span>`:''}</div>${secondary('end-paused-sleep',t('stopSleep'),canStopRun()?'':'x')}</section>`;
+    const actions=`<div class="run-card-actions">${secondary('end-paused-sleep',t('stopSleep'),canStopRun()?'':'x')}<button type="button" class="btn solid resume-bar" data-act="resume-sleep"${canStartTimer()?'':' disabled'}>${ft('resumeSleep')}</button></div>`;
+    return `<section class="card run-card t-sleep" aria-label="${ft('paused')}" data-r="R1">${iconBare('moon')}<div><h2>${glyph('pause')}${ft('paused')}</h2>${sub?`<span class="sub">${sub}</span>`:''}</div>${actions}</section>`;
   }
   const title=feed?t('runFeeding',r.side):t('asleep');
-  const button=feed?secondary('open-feed',t('changeSideTime')):secondary('pause-sleep',ft('pauseSleep'),canStartTimer()?'':'x');
+  let actions;
+  if(feed){
+    const needsAmount=r.side==='bottle';
+    if(needsAmount&&canStopRun(r))actions=`<div class="run-card-actions"><button type="button" class="btn solid feed-stop" data-act="open-feed">${t('finishBottle')}</button></div>`;
+    else actions=`<div class="run-card-actions">${secondary('open-feed',t('changeSideTime'))}${canStopRun(r)?`<button type="button" class="btn solid feed-stop" data-act="stop">${t('stopFeed')}</button>`:''}</div>`;
+  }else{
+    actions=`<div class="run-card-actions">${secondary('pause-sleep',ft('pauseSleep'),canStartTimer()?'':'x')}${canStopRun(r)?`<button type="button" class="btn solid sleep-stop" data-act="stop-sleep">${t('stopSleep')}</button>`:''}</div>`;
+  }
   // A tap on the timer opens Change start in the sheet: a forgotten timer is fixed from Home (owner, 2026-11-24).
   const started=t('feedStarted',clk(r.t0),esc(shownName(r.by))),clock=`<span class="clock" role="timer" data-live="${feed?'run':'sleep'}">${mmss(timerElapsed(r))}</span>`;
   const time=resourceAllowed('timers','change')?`<button type="button" class="run-edit" data-act="open-change-start" data-arg="${feed?'feed':'sleep'}"><span class="sr-only">${t('changeStart')}. </span>${clock}<span class="sub">${started}${glyph('pencil')}</span></button>`:`${clock}<span class="sub">${started}</span>`;
-  return `<section class="card run-card ${feed?'t-feed':'t-sleep'}" aria-label="${title}" data-r="R1">${iconBare(feed?(r.side==='bottle'?'bottle':'nurse'):'moon')}<div><h2>${title}</h2>${time}</div>${button}</section>`;
+  return `<section class="card run-card ${feed?'t-feed':'t-sleep'}" aria-label="${title}" data-r="R1">${iconBare(feed?(r.side==='bottle'?'bottle':'nurse'):'moon')}<div><h2>${title}</h2>${time}</div>${actions}</section>`;
 }
 const tileHTML=()=>[['t-feed','open-feed','bottle','feed'],['t-sleep','open-sleep','moon','sleep'],['t-dia','open-dia','diaper','diaper']]
   .map(([cls,act,art,word])=>`<button type="button" class="tile ${cls}" data-act="${act}">${iconBare(art)}${t(word)}</button>`).join('');
@@ -1148,12 +1172,12 @@ function tabBarHTML() {
     const on=S.tab===id;
     return `<button type="button" class="tab-btn${on?' is-active':''}" data-act="tab" data-arg="${id}" data-focus="tab-${id}"${on?' aria-current="page"':''}>${glyph(icn)}<span>${t(word)}</span></button>`;
   }).join('');
-  return `<nav class="tabbar" aria-label="${t('tabsAria')}">${items}</nav>`;
+  return `<nav class="tabbar" aria-label="${t('tabsAria')}"><div class="tabbar-inner">${items}</div></nav>`;
 }
 function moreTabHTML() {
-  const row=(act,icon,label)=>`<li><button type="button" class="nav-row" data-act="${act}">${icon}${label}<span class="chev">${glyph('chev')}</span></button></li>`;
+  const row=(act,icon,label)=>`<li class="t-plain"><button type="button" class="nav-row" data-act="${act}"><span class="nav-plate" aria-hidden="true">${icon}</span>${label}<span class="chev">${glyph('chev')}</span></button></li>`;
   const tools=(S.chat.available===false||!LittleDaysAPI.ai?'':row('ask-ai',staticBunny(),esc(t('askRow',babyName()))))+row('open-settings',glyph('gear'),t('settings'));
-  return `<div class="wrap"><nav class="card nav" aria-label="${t('tabMore')}"><ul>${tools}</ul></nav><section class="day"><h2>${t('logElse')}</h2><nav class="card nav icons" aria-label="${t('logElse')}"><ul>${moreRowsHTML()}</ul></nav></section></div>`;
+  return `<div class="wrap"><nav class="card nav" aria-label="${t('tabMore')}"><ul>${tools}</ul></nav>${moreGroupsHTML()}</div>`;
 }
 // R3: a handoff note and the next appointment show under Latest, only when they exist.
 function homeExtras() {
@@ -1185,18 +1209,11 @@ function upcomingAppointmentsHTML(){
 // A running sleep stops from a big button, like a feed (owner request, 2026-11-09). The sheet shows it disabled without the stop grant.
 const sleepStopHTML=(r,label)=>`<button type="button" class="btn solid sleep-stop" data-act="stop-sleep" ${canStopRun(r)?'':'disabled'}>${label}</button>`;
 function dockHTML(inSheet=false) {
-  const r = shownRun(), sleep = !inSheet && shownRun(S.sleepRun), resume = !inSheet && !S.sheet && !r && !sleep && S.sleepPaused;
-  // A paused sleep keeps one primary action pinned: Resume (round 3). The card's own button stops it.
-  if (resume) return `<div class="dock"><button type="button" class="btn solid resume-bar" data-act="resume-sleep" ${canStartTimer()?'':'disabled'}>${ft('resumeSleep')}</button></div>`;
-  if (!r && !sleep) return '';
-  const needsAmount=r?.side==='bottle',disabled=needsAmount&&!bottleAmountOk(S.sheet)?'disabled':'';
-  // Home pins one primary button for each timer (round 3). Switching sides lives in the running Feed form.
-  if (!inSheet) {
-    const feed = r && canStopRun(r) ? needsAmount?`<button type="button" class="btn solid feed-stop" data-act="open-feed">${t('finishBottle')}</button>`:`<button type="button" class="btn solid feed-stop" data-act="stop">${t('stopFeed')}</button>` : '';
-    const nap = sleep && canStopRun(sleep) ? `<button type="button" class="btn solid sleep-stop" data-act="stop-sleep">${t('stopSleep')}</button>` : '';
-    return `<div class="dock">${feed}${nap}</div>`;
-  }
-  const feed = r && canStopRun(r) ? `${['L','R','bottle'].filter(side=>side!==r.side).map(side=>`<button type="button" class="btn go" data-act="switch" data-arg="${side}" ${disabled}>${t('switchTo',esc(sideWord(side)))}</button>`).join('')}<button type="button" class="btn solid feed-stop" data-act="stop" ${disabled}>${t('stop')}</button>` : '';
+  if (!inSheet) return '';
+  const r = shownRun();
+  if (!r || !canStopRun(r)) return '';
+  const needsAmount=r.side==='bottle',disabled=needsAmount&&!bottleAmountOk(S.sheet)?'disabled':'';
+  const feed = `${['L','R','bottle'].filter(side=>side!==r.side).map(side=>`<button type="button" class="btn go" data-act="switch" data-arg="${side}" ${disabled}>${t('switchTo',esc(sideWord(side)))}</button>`).join('')}<button type="button" class="btn solid feed-stop" data-act="stop" ${disabled}>${t('stop')}</button>`;
   return `<div class="dock in-sheet">${feed}</div>`;
 }
 
@@ -1227,7 +1244,7 @@ const TL_ROWS={
   pump:(e,c)=>['t-plain','','pump',t('pump'),tlJoin([fmtVolEntry(e),c.dur,c.by])+c.note,tlTime(e)],
   diaper:(e,c)=>['t-dia',e.kind==='W'?'wet':e.kind==='D'?'dirty':'diaper','',`${t('diaper')} · ${e.kind==='W'?t('wet'):e.kind==='D'?t('dirty'):t('tlWetDirty')}`,
     tlJoin([[e.tex&&tt('tex',e.tex),e.col&&tt('col',e.col)].filter(Boolean).join(', '),c.by])+c.note,tlTime(e)],
-  note:(e,c)=>{const r=noteRow(e);return ['t-plain','note','',tlJoin([r.title,c.by]),r.det+c.note,tlTime(e)];},
+  note:(e,c)=>{const r=noteRow(e),art=e.what==='visit'?'cross':e.title==='handoff'?'swap':'note';return ['t-plain',art,'',tlJoin([r.title,c.by]),r.det+c.note,tlTime(e)];},
 };
 function tlSleepParts(e,c,lo) {
   const whole=positive(e.dur)?e.dur:0,end=sleepEndOf(e),a=Math.max(e.t,lo),z=whole?Math.min(end,lo+1440):a,NB=' ',title=tlNight(e)?t('tlNight'):t('napW');
@@ -1242,12 +1259,13 @@ function tlSleepParts(e,c,lo) {
   return ['t-sleep','moon','',title,sub+c.note,`${a%1440?clk(a):t('tlMidnight')}<br>${t('tlTo')} ${z%1440?clk(z):t('tlMidnight').toLowerCase()}`];
 }
 // A record with no care color: medicine, temperature, growth, a reminder, and the other kinds.
+const OTHER_ART={solids:'spoon',tummy:'tummy',bath:'bath',mile:'star',appointment:'cal',visit:'cross',handoff:'swap'};
 function tlOtherParts(e,c) {
   const medNext=e.type==='med'?LittleDaysAlertsUI.medNextReadout(e,{lang:S.lang,zone:LittleDaysZone.get(),esc,localISOAt}):'';
-  const r=e.type==='other'?otherRow(e):e.type==='med'?{icn:'med',title:t('medicine'),det:`${esc(e.name)}, ${esc(e.dose)} ${esc(e.unit==='ml'?'mL':e.unit||'')}`}:e.type==='temp'?{icn:'temp',title:t('temp'),det:fmtTempEntry(e)}
-    :e.type==='growth'?{icn:'ruler',title:t('growth'),det:[e.kg!=null&&fmtWt(e.kg),e.cm!=null&&fmtLen(e.cm),e.head!=null&&fmtLen(e.head)].filter(Boolean).join(' · ')}
-    :{icn:'sleep',title:`${t('recipient')} · ${t(e.what)}`,det:`${esc(shownName(e.recipient))} · ${dateLabel(dayOf(e.t))} ${clockAt(e.hour,e.minute,e.period)}`};
-  return ['t-plain','',r.icn,r.title,tlJoin([r.det,c.by])+medNext+c.note,tlTime(e)];
+  const r=e.type==='other'?{...otherRow(e),art:OTHER_ART[e.what]||''}:e.type==='med'?{art:'pill',title:t('medicine'),det:`${esc(e.name)}, ${esc(e.dose)} ${esc(e.unit==='ml'?'mL':e.unit||'')}`}:e.type==='temp'?{art:'therm',title:t('temp'),det:fmtTempEntry(e)}
+    :e.type==='growth'?{art:'sprout',title:t('growth'),det:[e.kg!=null&&fmtWt(e.kg),e.cm!=null&&fmtLen(e.cm),e.head!=null&&fmtLen(e.head)].filter(Boolean).join(' · ')}
+    :{art:'clock',title:`${t('moreRemind')} · ${t(e.what)}`,det:`${esc(shownName(e.recipient))} · ${dateLabel(dayOf(e.t))} ${clockAt(e.hour,e.minute,e.period)}`};
+  return ['t-plain',r.art||'',r.icn||'',r.title,tlJoin([r.det,c.by])+medNext+c.note,tlTime(e)];
 }
 function tlParts(e,lo) {
   const c={by:esc(shownName(e.by)),note:e.note?`<br>${esc(e.note)}`:'',dur:positive(e.dur)?tlDur(e.dur):''};
@@ -1264,7 +1282,8 @@ function dayTotalsParts(d) {
 const dayTotalsRows=d=>dayTotalsParts(d).map(([text,cls,word])=>`<div class="total ${cls}"><dt>${t(word)}</dt><dd>${joinUnits(text)}</dd></div>`).join('');
 const dayTotalsHTML=d=>{const rows=dayTotalsRows(d);return rows?`<div class="card"><dl class="totals" data-day-totals="${d}">${rows}</dl></div>`:'';};
 // What a row shows, as plain lowercase text in the current language, plus the note text. Field names are not part of it.
-const tlPlain=html=>new DOMParser().parseFromString(String(html).replace(/<br\s*\/?>/gi,' '),'text/html').body.textContent;
+const HTML_ENT={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&nbsp;':' '};
+const tlPlain=html=>String(html).replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,'').replace(/&(amp|lt|gt|quot|#39|nbsp);/g,m=>HTML_ENT[m]||m);
 const tlSearchText=(e,lo)=>{const [,,,title,sub,when]=tlParts(e,lo);return [tlPlain(title),tlPlain(sub),tlPlain(when),e.note||'',e.text||''].join(' ').replace(/\s+/g,' ').toLowerCase();};
 // The records of one day under the chip and the search word. A sleep that crossed midnight is in both days.
 const tlRowsOf=(d,q)=>{const lo=d*1440,hi=lo+1440,word=q.replace(/\s+/g,' ');
@@ -1280,11 +1299,27 @@ function tlDay(d) {
   return `<section class="day" data-day="${d}">${tlDayHead(d)}${dayTotalsHTML(d)}
     ${rows.length||live.length?`<ul class="card list">${live.join('')}${rows.map(e=>tlRow(e,lo)).join('')}</ul>`:`<div class="card"><p class="sub">${none}</p></div>`}</section>`;
 }
-// Search results (R5): the same day groups and rows, only the days that match, over every record the app holds.
+// Search results (R5): single-pass bucketing over every record the app holds, matching days sorted newest first.
 function tlResults(q) {
-  if(!q)return `<div class="card"><p class="sub">${t('tlSearchHint')}</p></div>`;
-  const oldest=Math.min(0,...S.entries.map(e=>dayOf(e.t))),groups=Array.from({length:1-oldest},(_,i)=>-i).map(d=>[d,tlRowsOf(d,q)]).filter(([,rows])=>rows.length);
-  return groups.length?groups.map(([d,rows])=>`<section class="day" data-day="${d}">${tlDayHead(d)}<ul class="card list">${rows.map(e=>tlRow(e,d*1440)).join('')}</ul></section>`).join(''):`<div class="card"><p class="sub">${t('tlNoRecords')}</p></div>`;
+  const oldestLoaded=Math.min(S.day,-2,...S.entries.map(e=>dayOf(e.t)));
+  const scope=`<div class="tl-scope"><span class="sub">${t('tlSearchScope',dateLabel(oldestLoaded))}</span><button type="button" class="textlink" data-act="earlier-week">${t('tlLoadMoreWeek')}${glyph('chev')}</button></div>`;
+  if(!q)return `<div class="card"><p class="sub">${t('tlSearchHint')}</p></div>${scope}`;
+  const word=q.replace(/\s+/g,' '),byDay=new Map();
+  for(const e of S.entries){
+    if(S.filter!=='all'&&tlGroup(e)!==S.filter)continue;
+    const d0=dayOf(e.t),d1=e.type==='sleep'&&positive(e.dur)?dayOf(Math.max(e.t,sleepEndOf(e)-0.001)):d0;
+    for(let d=Math.min(0,d1);d>=d0;d--){
+      if(d>0)continue;
+      const lo=d*1440,hi=lo+1440;
+      if(!(e.t<hi&&(e.type==='sleep'&&positive(e.dur)?sleepEndOf(e)>lo:e.t>=lo)))continue;
+      if(!tlSearchText(e,lo).includes(word))continue;
+      if(!byDay.has(d))byDay.set(d,[]);
+      byDay.get(d).push(e);
+    }
+  }
+  const days=[...byDay.keys()].sort((a,b)=>b-a);
+  const body=days.length?days.map(d=>{const rows=byDay.get(d).sort((a,b)=>b.t-a.t);return `<section class="day" data-day="${d}">${tlDayHead(d)}<ul class="card list">${rows.map(e=>tlRow(e,d*1440)).join('')}</ul></section>`;}).join(''):`<div class="card"><p class="sub">${t('tlNoRecords')}</p></div>`;
+  return body+scope;
 }
 const tlSearchOpen=()=>!!S.searchOpen||!!S.search;
 // The search button sits at the right of the title bar and turns into a close button while the field is open (R5).
@@ -1301,6 +1336,7 @@ function tlAction(a,arg) {
   if(a==='filter'){S.filter=arg;return true;}
   if(a==='search-toggle'){S.searchOpen=!tlSearchOpen();if(!S.searchOpen)S.search='';else requestAnimationFrame(()=>$('[data-fid=search]')?.focus({preventScroll:true}));return true;}
   if(a==='earlier-day'){S.day=Math.min(S.day,-2)-1;queueMicrotask(()=>void loadTimelineDays());return true;}
+  if(a==='earlier-week'){S.day=Math.min(S.day,-2)-7;queueMicrotask(()=>void loadTimelineDays());return true;}
   if(a==='swipe-delete'){startSwipeDelete(arg);return true;}
   if(a==='swipe-undo'){undoSwipeDelete();return true;}
   return false;
@@ -1314,7 +1350,7 @@ function updateTimelineTotals() {
 /* ---------- Timeline: swipe a row left to delete it (owner, 2026-11-11) ---------- */
 // A left swipe opens one row and shows one Delete button behind it. The swipe never deletes by itself.
 // The Delete tap sends the same request as the edit form's Delete, but only when the "Deleted" toast ends (Undo cancels it), so no record is lost.
-const SWIPE_W=88,SWIPE_FOLLOW=10,SWIPE_UNDO_MS=6000,SWIPE_EASE='transform 180ms cubic-bezier(0.77, 0, 0.175, 1)';
+const SWIPE_W=88,SWIPE_FOLLOW=10,SWIPE_UNDO_MS=6000,SWIPE_EASE=`transform 180ms ${EASE_OUT}`;
 let rowDrag=null,rowDragged=false,swipeScroll=0;
 const rowPending=e=>S.retrySame?.id===e.id||Object.values(S.pendingOps||{}).some(op=>op.context?.sheet?.id===e.id);
 const swipeable=e=>canDeleteEntry(e)&&!rowPending(e)&&!S.swipeHidden?.has(String(e.id));
@@ -1342,27 +1378,44 @@ function openSwipeRow(row){
   S.swipeOpen=row.dataset.row;swipeScroll=$('[data-scroll]')?.scrollTop||0;swipeRowsOf(S.swipeOpen).forEach(r=>setSwipeRow(r,true,true));
 }
 function followRowDrag(ev){
-  const d=rowDrag;if(!d||ev.pointerId!==d.id)return;
+  const d=rowDrag;if(!d||ev.pointerId!==d.id||!d.row.isConnected)return;
   const dx=ev.clientX-d.x,dy=ev.clientY-d.y;
-  if(!d.on){if(Math.abs(dx)<SWIPE_FOLLOW||Math.abs(dx)<=Math.abs(dy))return;d.on=true;d.row.classList.add('dragging');d.row.style.transition='none';}
-  d.row.style.transform=`translateX(${Math.max(-SWIPE_W,Math.min(0,d.base+dx))}px)`;
+  if(!d.on){
+    if(Math.abs(dy)>Math.max(SWIPE_FOLLOW,Math.abs(dx))){rowDrag=null;return;}
+    if(Math.abs(dx)<SWIPE_FOLLOW||Math.abs(dx)<=Math.abs(dy))return;
+    d.on=true;d.startDx=dx;d.row.classList.add('dragging');d.row.style.transition='none';
+    try{d.row.setPointerCapture(ev.pointerId);}catch{}
+  }
+  const raw=d.base+(dx-d.startDx);
+  const pos=raw<-SWIPE_W?-SWIPE_W+rubberband(raw+SWIPE_W,SWIPE_W):raw>0?rubberband(raw,SWIPE_W):raw;
+  d.row.style.transform=`translateX(${pos}px)`;
 }
 function endRowDrag(ev,cancelled){
-  const d=rowDrag;rowDrag=null;if(!d||ev.pointerId!==d.id||!d.on)return;
+  const d=rowDrag;
+  if(!d||(ev&&ev.pointerId!==d.id))return;
+  rowDrag=null;
+  if(!d.on)return;
   rowDragged=true;d.row.classList.remove('dragging');
-  const dir=cancelled?0:swipeDirection(ev.clientX-d.x,ev.clientY-d.y),open=dir===1||(dir===0&&d.base<0);
+  const dx=ev?ev.clientX-d.x:0,dy=ev?ev.clientY-d.y:0,dt=performance.now()-d.t0;
+  const dir=cancelled?0:(swipeDirection(dx,dy)||swipeVelocityDir(dx,dy,dt)),open=dir===1||(dir===0&&d.base<-SWIPE_W/2);
   if(open)return openSwipeRow(d.row);
   if(S.swipeOpen===d.row.dataset.row)S.swipeOpen=null;
   swipeRowsOf(d.row.dataset.row).forEach(r=>setSwipeRow(r,false,true));
 }
 document.addEventListener('pointerdown',ev=>{
+  if(!ev.isPrimary)return;
   rowDragged=false;
-  const row=ev.isPrimary&&(ev.pointerType!=='mouse'||ev.button===0)&&!ev.target.closest?.('.swipe-del')&&ev.target.closest?.('.swipe');
-  rowDrag=row?{id:ev.pointerId,row,x:ev.clientX,y:ev.clientY,base:row.classList.contains('open')?-SWIPE_W:0,on:false}:null;
+  if(rowDrag)return;
+  const row=(ev.pointerType!=='mouse'||ev.button===0)&&!ev.target.closest?.('.swipe-del')&&ev.target.closest?.('.swipe');
+  if(!row)return;
+  const tr=getComputedStyle(row).transform,liveX=tr==='none'?0:new DOMMatrixReadOnly(tr).m41;
+  rowDrag={id:ev.pointerId,row,x:ev.clientX,y:ev.clientY,t0:performance.now(),base:Math.abs(liveX)>0.5?liveX:(row.classList.contains('open')?-SWIPE_W:0),startDx:0,on:false};
 });
 document.addEventListener('pointermove',followRowDrag);
 document.addEventListener('pointerup',ev=>endRowDrag(ev,false));
 document.addEventListener('pointercancel',ev=>endRowDrag(ev,true));
+document.addEventListener('lostpointercapture',ev=>{if(rowDrag?.on&&ev.target===rowDrag.row&&(!ev.pointerId||ev.pointerId===rowDrag.id))endRowDrag(ev,true);});
+window.addEventListener('blur',()=>endRowDrag(null,true));
 // The click that follows a swipe is dropped. A tap on an open row closes it and opens nothing; a tap anywhere else closes it and goes on.
 document.addEventListener('click',ev=>{
   if(rowDragged){rowDragged=false;ev.stopImmediatePropagation();ev.preventDefault();return;}
@@ -1569,7 +1622,7 @@ const normRow=kind=>LittleDaysAgeNorms.normFor(NORM_METRIC[kind],childAgeDays())
 const normBand=kind=>{const row=normRow(kind);return row&&row.kind!=='under4'?row:null;};
 const normFigure=row=>t(row.kind==='atLeast'?'normalAtLeast':row.metric==='sleepHours'?'normalRangeH':'normalRange',row.low,row.high);
 const normKeyText=row=>{const f=normFigure(row);return `${t('normalKey')}: ${f.charAt(0).toLowerCase()}${f.slice(1)}`;};
-const normAge=days=>days<=28?t('normalDays',days):t('normalMonths',Math.floor(days/30.4375));
+const normAge=days=>days<60?t('normalDays',days):t('normalMonths',Math.floor(days/30.4375));
 function normalSheet(s){
   const spec=barSpecs().find(b=>b.kind===s.chart);
   if(!spec)return '';
@@ -1734,21 +1787,23 @@ function photoLabel(text,index,total) {
   return `${t('photoPosition',index+1,total)} · ${preview}…`;
 }
 function photosHTML() {
-  const add=resourceAllowed('notes','add')?`<button type="button" class="btn" data-act="open-photo">${t('photoAdd')}</button>`:'';
+  const canAdd=resourceAllowed('notes','add');
+  const add=canAdd?`<button type="button" class="back" data-act="open-photo">${t('photoAdd')}</button>`:'';
+  const addEmpty=canAdd?`<button type="button" class="btn-primary photos-add-empty" data-act="open-photo">${t('photoAdd')}</button>`:'';
   const photos=S.entries.filter(e=>e.photo),total=photos.length,found=photos.findIndex(e=>String(e.id)===S.photoId),p=found>=0?found:Math.max(0,total-1),entry=photos[p];  // the large photo is the one picked, else the newest
-  const older=`<button type="button" class="btn" data-act="photos-older">${t('photosOlder')}</button>`;
+  const older=`<button type="button" class="textlink photos-older" data-act="photos-older">${t('photosOlder')}${glyph('chev')}</button>`;
   const timelapse=LittleDaysExtrasUI.photosCardHTML();
-  if(!entry){const inFirstWindow=S.photoFrom==null||S.photoFrom>=-(PHOTO_DAYS-1);const emptyText=(inFirstWindow&&LittleDaysExtrasUI.photosEmptyText())||t('photosEmpty');return `${timelapse}<div class="card"><div class="strip f-off"><h2>${t('photosT',esc(babyName()))}</h2></div><div class="body">${emptyState('camera',emptyText,add)}${older}</div></div>`;}
+  if(!entry){const inFirstWindow=S.photoFrom==null||S.photoFrom>=-(PHOTO_DAYS-1);const emptyText=(inFirstWindow&&LittleDaysExtrasUI.photosEmptyText())||t('photosEmpty');return `<div class="wrap">${timelapse}<section class="card photos-card"><div class="photos-head"><h2>${t('photosT',esc(babyName()))}</h2></div>${emptyState('camera',emptyText,addEmpty)}${older}</section></div>`;}
   const fullCaption=photoCaption(entry);
   const longCaption=fullCaption.length>LONG_CAPTION;
-  const main=`<img src="${esc(entry.photo)}" alt="${esc(photoLabel(fullCaption,p,total))}" style="display:block;width:100%;height:auto">`;
+  const main=`<img src="${esc(entry.photo)}" alt="${esc(photoLabel(fullCaption,p,total))}" decoding="async">`;
   const captionOpen=$('.pcap details[open]')?.dataset.photo===String(entry.id);
-  const caption=longCaption?`<details data-photo="${esc(entry.id)}"${captionOpen?' open':''}><summary data-focus="photo-caption">${esc(t('readCaption'))}</summary>${esc(fullCaption)}</details>`:esc(fullCaption);
+  const caption=longCaption?`<details data-photo="${esc(entry.id)}"${captionOpen?' open':''}><summary class="textlink" data-focus="photo-caption">${esc(t('readCaption'))}${glyph('chev')}</summary><p class="pcap-full">${esc(fullCaption)}</p></details>`:esc(fullCaption);
   const thumbs=photos.map((e,i)=>{
     const label=photoLabel(photoCaption(e),i,total);
-    return `<button type="button" class="pth" data-act="photo" data-arg="${i}" aria-pressed="${i===p}" aria-label="${esc(label)}"><img src="${esc(e.photo)}" alt="" style="display:block;width:100%;height:auto"></button>`;
+    return `<button type="button" class="pth" data-act="photo" data-arg="${i}" aria-pressed="${i===p}" aria-label="${esc(label)}"><img src="${esc(e.photo)}" alt="" loading="lazy" decoding="async"></button>`;
   }).join('');
-  return `${timelapse}<div class="card"><div class="strip f-off"><h2>${t('photosT',esc(babyName()))}</h2>${add}</div><div class="body"><div class="pbig">${main}</div><div class="pcap">${caption}</div>${photos.length>1?`<div class="pthumbs">${thumbs}</div>`:''}${older}</div></div>`;
+  return `<div class="wrap">${timelapse}<section class="card photos-card"><div class="photos-head"><h2>${t('photosT',esc(babyName()))}</h2>${add}</div><div class="pbig">${main}</div><div class="pcap">${caption}</div>${photos.length>1?`<div class="pthumbs">${thumbs}</div>`:''}${older}</section></div>`;
 }
 // Opening Photos loads the last 31 days (the server takes 31 days or fewer in one request); Load older adds the 31 days before them.
 // photoFrom is the oldest day asked for, as a day offset from today. A load that failed leaves it where it was.
@@ -1821,7 +1876,7 @@ function sheetShell(title, bodyHTML, save) {  // save: null (hidden) | {label, o
 // A two-button confirm is a small bottom sheet over the page.
 function bottomSheet(title,bodyHTML,foot){
   const kind=S.sheet?.kind||'';
-  return `<div class="over" data-act="scrim"><aside class="bsheet" key="sheet:${esc(kind)}:${esc(S.sheet?.id||'')}" data-scroll-key="${esc(sheetKeyOf(S.sheet))}" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-kind="${esc(kind)}" data-sheet><div class="grab"></div><div class="sh-head"><span></span><h2>${esc(title)}</h2><span></span></div>${messageHTML()}<div class="sh-body">${bodyHTML}</div>${foot||''}</aside></div>`;
+  return `<div class="over" data-act="scrim"><div class="scrim-bg" aria-hidden="true"></div><aside class="bsheet" key="sheet:${esc(kind)}:${esc(S.sheet?.id||'')}" data-scroll-key="${esc(sheetKeyOf(S.sheet))}" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-kind="${esc(kind)}" data-sheet><div class="sh-head"><span></span><h2>${esc(title)}</h2><span></span></div>${messageHTML()}<div class="sh-body">${bodyHTML}</div>${foot||''}</aside></div>`;
 }
 // Says what still blocks Save, so a grey Save button is never a mystery.
 function saveHint(s){if(!s||s.kind==='correction')return '';
@@ -1871,11 +1926,12 @@ const formLink=(text,act,arg='',extra='')=>`<button type="button" class="textlin
 // The time a form shows is one typed box, "2:46 PM". Typing without AM or PM keeps the period that is shown.
 const clockText=(h,m,p,raw)=>(h===''||m===''||h==null)&&raw!=null?raw:h?`${h}:${m} ${p==='AM'?(S.lang==='es'?'a. m.':'AM'):(S.lang==='es'?'p. m.':'PM')}`:'';
 const clockField=(prefix,label,h,m,p,extra='')=>{
-  const value=h&&m!==''?`${h}:${m}`:S.sheet?.[prefix+'Clock']||'';
+  const raw=S.sheet?.[prefix+'Clock'];
+  const value=(h===''||m==='')&&raw!=null?raw:(h&&m!==''?`${h}:${m}`:'');
   const periodLabel=period=>S.lang==='es'?(period==='AM'?'a. m.':'p. m.'):period;
-  return `<div class="form-field"><label class="fl" for="f-${prefix}Clock">${label}</label><div class="clock-input"><input class="field" id="f-${prefix}Clock" data-fid="${prefix}Clock" data-clock data-clock-numeric type="text" inputmode="numeric" autocomplete="off" value="${esc(value)}"${extra}><div class="clock-periods" role="group" aria-label="${esc(label)} ${periodLabel('AM')} / ${periodLabel('PM')}">${['AM','PM'].map(period=>`<button type="button" class="chip" data-act="clock-period" data-arg="${prefix}:${period}" aria-pressed="${p===period}">${glyph('check')}${periodLabel(period)}</button>`).join('')}</div></div></div>`;
+  return `<div class="form-field"><label class="fl" for="f-${prefix}Clock">${label}</label><div class="clock-input"><input class="field" id="f-${prefix}Clock" data-fid="${prefix}Clock" data-clock data-clock-numeric type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" placeholder="9:30" value="${esc(value)}"${extra}><div class="clock-periods" role="group" aria-label="${esc(label)} ${periodLabel('AM')} / ${periodLabel('PM')}">${['AM','PM'].map(period=>`<button type="button" class="chip" data-act="clock-period" data-arg="${prefix}:${period}" aria-pressed="${p===period}">${glyph('check')}${periodLabel(period)}</button>`).join('')}</div></div></div>`;
 };
-const CLOCK_KEYS={manual:['hour','minute','period'],manualEnd:['endHour','endMinute','endPeriod'],edit:['hh','mm','period'],editEnd:['valueEndHour','valueEndMinute','valueEndPeriod'],remind:['hour','minute','period'],reminderEdit:['valueHour','valueMinute','valuePeriod']};
+const CLOCK_KEYS={manual:['hour','minute','period'],manualEnd:['endHour','endMinute','endPeriod'],edit:['hh','mm','period'],editEnd:['valueEndHour','valueEndMinute','valueEndPeriod'],remind:['hour','minute','period'],reminderEdit:['valueHour','valueMinute','valuePeriod'],med:['hour','minute','period'],temp:['hour','minute','period'],appointment:['hour','minute','period'],visit:['hour','minute','period'],early:['earlyHour','earlyMinute','earlyPeriod'],correct:['hour','minute','period'],woke:['wokeHour','wokeMinute','wokePeriod'],slept:['sleptHour','sleptMinute','sleptPeriod'],careStart:['careStartHour','careStartMinute','careStartPeriod'],careEnd:['careEndHour','careEndMinute','careEndPeriod']};
 const startedField=(s,label=t('startedL'))=>{const c=currentClock();return clockField('manual',label,s.hour??c.hour,s.minute??c.minute,s.period||c.period);};
 // A bottle or pump with no end has an end at its start; the end moves with the start until the end is typed.
 function rangeDefaults(s){const c=currentClock();s.manualDate??=dayISO(0);if(allowsZeroLength(s)){s.hour??=c.hour;s.minute??=c.minute;s.period??=c.period;s.endHour??=s.hour;s.endMinute??=s.minute;s.endPeriod??=s.period;s.manualDuration??='0';}}
@@ -1975,7 +2031,7 @@ function diaSheet(s) {
   const chip=(act,arg,on,label,extra='')=>`<button type="button" class="chip" data-act="${act}" data-arg="${arg}" aria-pressed="${on}"${extra}>${glyph('check')}${label}</button>`;
   const kinds=`<div class="form-field"><span class="fl" id="kind-label">${t('kindL')}</span><div class="chips" role="group" aria-labelledby="kind-label">${types.map(([k,l])=>chip('dkind',k,s.type===k,l)).join('')}</div></div>`;
   const group=(label,act,keys,shown,textOf,on)=>`<div class="form-field"><span class="fl">${label}</span><div class="chips" role="group" aria-label="${label}">${keys.map(k=>chip(act,k,on===k,textOf(k),shown.includes(k)?'':' data-extra')).join('')}</div></div>`;
-  const color=group(t('color'),'col',Object.keys(COLS),['yellow','green','brown'],k=>tt('col',k),s.col);
+  const color=group(t('color'),'col',COLS,['yellow','green','brown'],k=>tt('col',k),s.col);
   const texture=group(t('texture'),'tex',TEXES,['watery','soft','formed'],k=>DIA_TEXT[k]?DIA_TEXT[k][S.lang==='es'?1:0]:tt('tex',k),s.tex);
   const warn=`<div data-col-warn role="status">${colWarn(s.col)}</div>`;
   const when=`<div data-extra>${startedField(s,t('changedL'))}${field('manualDate',t('dayL'),s.manualDate||dayISO(0),'date')}${loggedByFields(s)}</div>`;
@@ -2007,18 +2063,23 @@ function sleepSheet(s) {
   const start=`<button type="button" class="btn-primary sleep-start" data-act="sleep-start" data-arg="${s.nap?'nap':'night'}" ${SAVE_VALIDATORS.sleep(s)?'':'disabled'}>${t('startSleep')}</button>`;
   return sheetShell(t('sleep'),`${start}${formLink(t('enterTimes'),'manual')}${extraDetails(s,`${earlyFields(s,t('startedEarlier'),t('startTime'))}${noteLine(s)}`)}`,null);
 }
-// "Log something else" (round 3): one card of twelve rows, each with its icon block.
-function moreRowsHTML() {
+// "Log something else": grouped into Health, Daily & milestones, and Notes & family cards (owner, 2026-12-02).
+function moreRowGroups() {
   const row=(act,label,icon,arg='')=>`<li class="t-plain"><button type="button" class="nav-row" data-act="${act}"${arg?` data-arg="${arg}"`:''}>${iconBlock(icon)}${label}<span class="chev">${glyph('chev')}</span></button></li>`;
   const growth=['weight','height','head-circumference'].some(name=>resourceAllowed(name)&&resourceAllowed(name,'add'));
   const records=resourceAllowed('notes','view')&&resourceAllowed('notes','add');
-  return (S.night?'':row('quick',t('solids'),'spoon','solids')+row('quick',t('tummy'),'tummy','tummy')+row('quick',t('bath'),'bath','bath')+row('quick',t('mile'),'star','mile'))
-    +row('open-med',t('medicine'),'pill')+row('open-temp',t('temp'),'therm')+(growth?row('open-growth',t('growth'),'sprout'):'')
-    +(records?row('open-visit',t('moreVisit'),'cross')+row('open-appointment',t('moreAppt'),'cal'):'')
-    +row('open-note',t('note'),'note')+row('open-handoff',t('handoff'),'swap')+row('open-reminder',t('moreRemind'),'clock');
+  return [
+    [t('moreHealth'), row('open-med',t('medicine'),'pill')+row('open-temp',t('temp'),'therm')+(growth?row('open-growth',t('growth'),'sprout'):'')+(records?row('open-visit',t('moreVisit'),'cross')+row('open-appointment',t('moreAppt'),'cal'):'')],
+    [t('moreDaily'), row('quick',t('tummy'),'tummy','tummy')+row('quick',t('bath'),'bath','bath')+row('quick',t('solids'),'spoon','solids')+row('quick',t('mile'),'star','mile')],
+    [t('moreNotes'), row('open-note',t('note'),'note')+row('open-handoff',t('handoff'),'swap')+row('open-reminder',t('moreRemind'),'clock')],
+  ];
+}
+function moreRowsHTML() { return moreRowGroups().map(([,rows])=>rows).join(''); }
+function moreGroupsHTML() {
+  return moreRowGroups().map(([title,rows])=>`<section class="day"><h2>${title}</h2><nav class="card nav icons" aria-label="${esc(title)}"><ul>${rows}</ul></nav></section>`).join('');
 }
 function moreSheet() {
-  return sheetShell(t('logElse'),`<nav class="card nav icons" aria-label="${t('logElse')}"><ul>${moreRowsHTML()}</ul></nav>`,null);
+  return sheetShell(t('logElse'),moreGroupsHTML(),null);
 }
 // Language, units and appearance share one settings card.
 function settingsSheet(s) {
@@ -2031,8 +2092,8 @@ function settingsSheet(s) {
   const draft=pd?`<div class="portrait-tools"><span class="portrait-name">${esc(pd.name)}</span>${!failed?'':`<button type="button" class="btn-primary" data-act="portrait-save"${S.photoBusy?' disabled aria-disabled="true"':''}>${t('retry')}</button>`}</div>`:'';
   const err=S.photoBusy?`<p role="status" class="photo-prep">${t('photoPrep')}</p>`:pd&&!mayChange?`<p role="alert">${t('photoNotAllowed')}</p>`:S.portraitError?`<p role="alert">${photoErrorText(S.portraitError)}</p>`:'';
   const group=(title,inner,cls='')=>`<section class="day"><h2>${title}</h2><div class="card ${cls}">${inner}</div></section>`;
-  const preference=(title,inner)=>`<section class="day"><h2>${title}</h2>${inner}</section>`;
-  const pick=(key,list,cur)=>`<div class="chips seg-control" role="group">${list.map(([v,w])=>`<button type="button" class="chip" data-setting="${key}" data-value="${v}" data-focus="setting-${key}-${v}" aria-pressed="${cur===v}">${glyph('check')}${w}</button>`).join('')}</div>`;
+  const preference=(title,inner,id='')=>`<section class="day"><h2${id?` id="${id}"`:''}>${title}</h2>${inner}</section>`;
+  const pick=(key,list,cur,labelledBy='')=>`<div class="chips seg-control" role="group"${labelledBy?` aria-labelledby="${labelledBy}"`:''}>${list.map(([v,w])=>`<button type="button" class="chip" data-setting="${key}" data-value="${v}" data-focus="setting-${key}-${v}" aria-pressed="${cur===v}">${glyph('check')}${w}</button>`).join('')}</div>`;
   const nav=(inner,attr)=>`<ul><li><button type="button" class="nav-row" ${attr}><span>${inner}</span><span class="chev">${glyph('chev')}</span></button></li></ul>`;
   const age=ageText(),name=babyName();
   const dim=LittleDaysTheme.mode(),dimWord=dim==='on'?t('themeOn'):dim==='off'?t('themeOff'):t('themeAuto');
@@ -2042,12 +2103,12 @@ function settingsSheet(s) {
     ${group(t('onDutyRow'),`<div class="line"><strong>${esc(shownName(S.duty))}</strong><button type="button" class="textlink" data-act="duty" aria-label="${t('dutyAria')}">${t('change')}${glyph('chev')}</button></div>`)}
     ${group(t('baby'),`<div class="row t-plain">${portraitImg}<div><strong>${esc(name)}</strong>${age?`<span class="sub">${age}</span>`:''}</div>${change}</div>${draft}${err}`)}
     <div class="card settings-preferences">
-    ${preference(t('language'),pick('lang',[['en','English'],['es','Español']],S.lang))}
-    ${preference(t('unitsL'),pick('units',[['metric','mL'],['us','oz']],unitsOf()))}
+    ${preference(t('language'),pick('lang',[['en','English'],['es','Español']],S.lang,'settings-lang-l'),'settings-lang-l')}
+    ${preference(t('unitsL'),pick('units',[['metric','mL'],['us','oz']],unitsOf(),'settings-units-l'),'settings-units-l')}
     ${preference(t('nightL'),nav(`<strong>${t('dimSchedule')}</strong><span class="sub">${dimWord}</span>`,'data-act="night-open"'))}
-    ${nightOpen?`<section class="settings-card" data-night>${themeRow()}<button type="button" class="chip" data-setting="night" data-focus="setting-night" aria-pressed="${S.night}">${glyph('check')}${t('nightRules')}</button></section>`:''}
+    ${nightOpen?`<section class="settings-card" data-night>${themeRow()}<div class="form-field"><span class="fl" id="night-buttons-l">${t('nightRules')}</span>${pick('night',[['on',t('fcOn')],['off',t('fcOff')]],S.night?'on':'off','night-buttons-l')}</div></section>`:''}
     </div>
-    ${group(t('fcSetH'),`<div class="form-field"><span class="fl" id="fc-l">${t('fcSetL')}</span>${pick('forecast',[['on',t('fcOn')],['off',t('fcOff')]],S.preferences?.forecast==='off'?'off':'on').replace('role="group"','role="group" aria-labelledby="fc-l"')}</div>`)}
+    ${group(t('fcSetH'),`<div class="form-field"><span class="fl" id="fc-l">${t('fcSetL')}</span>${pick('forecast',[['on',t('fcOn')],['off',t('fcOff')]],S.preferences?.forecast==='off'?'off':'on','fc-l')}</div>`)}
     ${LittleDaysAlertsUI.settingsHTML({lang:S.lang,prefs:S.preferences,resourceAllowed,glyph,esc})}
     ${LittleDaysCryUI.settingsHTML()}
     ${LittleDaysAPI.careLink?group(t('careConn'),nav(`<strong class="conn">${S.careData?.exportOptIn?glyph('check'):''}${care}</strong>`,'data-act="open-care"'),'nav'):''}
@@ -2065,14 +2126,15 @@ function careDateTime(value) {
 // A rejected time empties the stored value; the date, text and AM or PM that were typed stay on screen.
 const careClockBad=key=>!!S.sheet?.[key+'Clock']&&!parseClock(S.sheet[key+'Clock']);
 function careClockFields(key,value) {
-  const s=S.sheet||{},[d,time]=value.split('T'),typed=!time&&s[key+'Clock']!=null,[hour,minute]=(time||'00:00').split(':'),clock=typed?{hh:'',mm:'',period:s[key+'Period']}:clockOf(+hour*60+(+minute));
-  return `<fieldset class="care-clock"><legend>${t(key)}</legend>${field(key+'Date',t('date'),d||s[key+'Date']||'','date')}${clockChoices(key,clock.hh,clock.mm,clock.period)}<p class="field-error" role="status" data-care-hint="${key}"${careClockBad(key)?'':' hidden'}>${t('hintClock')}</p></fieldset>`;
+  const s=S.sheet||{},[d,time]=value.split('T'),typed=!time&&s[key+'Clock']!=null,[hour,minute]=(time||'00:00').split(':'),clock=typed?{hh:'',mm:'',period:s[key+'Period']||'AM'}:clockOf(+hour*60+(+minute));
+  if(!s[key+'Period'])s[key+'Period']=clock.period||'AM';
+  return `<fieldset class="care-clock"><legend>${t(key)}</legend>${field(key+'Date',t('date'),d||s[key+'Date']||'','date')}${clockChoices(key,clock.hh,clock.mm,s[key+'Period'])}<p class="field-error" role="status" data-care-hint="${key}"${careClockBad(key)?'':' hidden'}>${t('hintClock')}</p></fieldset>`;
 }
 function updateCareClock(id) {
   const key=id.startsWith('careStart')?'careStart':'careEnd',read=part=>document.getElementById('f-'+key+part)?.value;
-  const date=read('Date'),c=parseClock(read('Clock')),list=document.getElementById('f-'+key+'Period');
-  if(c?.period&&list)list.value=c.period;
-  const period=S.sheet[key+'Period']=list?.value;
+  const date=read('Date'),c=parseClock(read('Clock'));
+  if(c?.period)S.sheet[key+'Period']=c.period;
+  const period=S.sheet[key+'Period']||'AM';
   S.sheet[key]=date&&c&&period?`${date}T${pad((+c.hh%12)+(period==='PM'?12:0))}:${c.mm}`:'';
   const hint=$(`[data-care-hint="${key}"]`);if(hint)hint.hidden=!careClockBad(key);
 }
@@ -2120,13 +2182,13 @@ async function revokeCare(id) {
 }
 // Optional notes stay out of the way until asked for: one tap on Add note opens the field.
 const noteBlock = (s, fieldHTML, hasText) => s.noteOpen || hasText ? fieldHTML : `<button type="button" class="btn quiet" data-act="note-open" data-arg="${fieldHTML.match(/for="f-([^"]+)"/)?.[1]||''}">${t('addNote')}</button>`;
-function field(id, label, value='', type='text', attrs='') { const keypad=type==='number'&&!attrs.includes('inputmode=')?`inputmode="${attrs.includes('step="1"')?'numeric':'decimal'}"`:'';return `<div class="form-field"><label class="fl" for="f-${id}">${label}</label><input class="field" id="f-${id}" data-fid="${id}" type="${type}" value="${esc(value)}" ${keypad} ${attrs}></div>`; }
-function textareaField(id,label,value='',rows=3,attrs=''){return `<div class="form-field"><label class="fl" for="f-${id}">${label}</label><textarea class="field" id="f-${id}" rows="${rows}" data-fid="${id}" ${attrs}>${esc(value)}</textarea></div>`;}
+function field(id, label, value='', type='text', attrs='') { const keypad=type==='number'&&!attrs.includes('inputmode=')?`inputmode="${attrs.includes('step="1"')?'numeric':'decimal'}"`:'';const enterKey=type==='number'&&!attrs.includes('enterkeyhint=')?'enterkeyhint="done"':'';const maxLen=type==='text'&&!attrs.includes('maxlength=')?'maxlength="255"':'';return `<div class="form-field"><label class="fl" for="f-${id}">${label}</label><input class="field" id="f-${id}" data-fid="${id}" type="${type}" value="${esc(value)}" ${keypad} ${enterKey} ${maxLen} ${attrs}></div>`; }
+function textareaField(id,label,value='',rows=3,attrs=''){const maxLen=attrs.includes('maxlength=')?'':'maxlength="2000"';return `<div class="form-field"><label class="fl" for="f-${id}">${label}</label><textarea class="field" id="f-${id}" rows="${rows}" data-fid="${id}" ${maxLen} ${attrs}>${esc(value)}</textarea></div>`;}
 function quickSheet(s) {
   if(s.what==='solids')return solidsSheet(s);
   let body = '';
   if (s.what === 'tummy' || s.what === 'bath') {body = field('duration',t('duration'),s.duration||'','number','min="1" step="1"')+lateError(s,'invalidDuration')+`<div class="chips">${chipB('completed','yes',s.completed===true,t('completed'),'sel-sleep')}</div>`+whenFields(s,{start:true})+noteBlock(s,textareaField('note',t('note'),s.text||'',2),s.text);}
-  else body = field('moment',t('moment'),s.moment||'') + whenFields(s) + noteBlock(s,textareaField('note',t('note'),s.text||'',3),s.text) + `${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`;
+  else body = field('moment',t('moment'),s.moment||'') + whenFields(s) + noteBlock(s,textareaField('note',t('note'),s.text||'',3),s.text) + `${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button type="button" class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`;
   return sheetShell(t(s.what === 'mile' ? 'mile' : s.what),body,{label:t('save'),on:SAVE_VALIDATORS.quick(s)});
 }
 function medSheet(s) {
@@ -2152,7 +2214,7 @@ function noteSheet(s) {
   return sheetShell(s.photoOnly?t('photoAdd'):t('note'), `${s.photoOnly?photoPicker(s):''}${textareaField('note',label,s.text,3,`aria-label="${label}"`)}${whenFields(s)}${s.photoOnly?'':photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button type="button" class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`, {label:t('save'),on:SAVE_VALIDATORS.note(s)});
 }
 function appointmentSheet(s){const body=field('appointmentTitle',t('appointmentReason'),s.title||'')+field('appointmentProvider',t('provider'),s.provider||'')+field('appointmentLocation',t('location'),s.location||'')+field('appointmentDate',t('date'),s.date||dayISO(1),'date')+clockChoices('appointment',s.hour??'9',s.minute??'00',s.period||'AM')+loggedByFields(s)+textareaField('appointmentNote',t('note'),s.note||'',2);return sheetShell(t('moreAppt'),body,{label:t('save'),on:!!s.title?.trim()&&validEventDateTime({date:s.date,hour:s.hour,minute:s.minute,period:s.period})&&startMinutes(s.date,s.hour,s.minute,s.period)>nowM()});}
-function visitSheet(s){const body=field('visitReason',t('appointmentReason'),s.reason||'')+field('visitProvider',t('provider'),s.provider||'')+field('visitDate',t('date'),s.date||dayISO(0),'date')+clockChoices('visit',s.hour??currentClock().hour,s.minute??currentClock().minute,s.period||currentClock().period)+loggedByFields(s)+textareaField('visitObservations',t('observations'),s.observations||'',3)+textareaField('visitInstructions',t('providerInstructions'),s.instructions||'',3)+field('visitWeight',`${t('weight')} (kg)`,s.weightKg??'','number','min="0" step="any"')+field('visitLength',`${t('length')} (cm)`,s.lengthCm??'','number','min="0" step="any"')+field('visitHead',`${t('head')} (cm)`,s.headCm??'','number','min="0" step="any"')+field('visitFollowUp',t('followUp'),s.followUpDate||'','date')+`${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button type="button" class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`;const hasText=!!(s.provider||s.reason||s.observations||s.instructions||s.weightKg!==''||s.lengthCm!==''||s.headCm!=='');return sheetShell(t('moreVisit'),body,{label:t('save'),on:hasText&&validEventDateTime({date:s.date,hour:s.hour,minute:s.minute,period:s.period})&&startMinutes(s.date,s.hour,s.minute,s.period)<=nowM()});}
+function visitSheet(s){const wu=uLab(s.wu||DEFU.wt(unitsOf())),lu=uLab(s.lu||DEFU.len(unitsOf()));const body=field('visitReason',t('appointmentReason'),s.reason||'')+field('visitProvider',t('provider'),s.provider||'')+field('visitDate',t('date'),s.date||dayISO(0),'date')+clockChoices('visit',s.hour??currentClock().hour,s.minute??currentClock().minute,s.period||currentClock().period)+loggedByFields(s)+textareaField('visitObservations',t('observations'),s.observations||'',3)+textareaField('visitInstructions',t('providerInstructions'),s.instructions||'',3)+field('visitWeight',`${t('weight')} (${wu})`,s.weightKg??'','number','min="0" step="any"')+field('visitLength',`${t('length')} (${lu})`,s.lengthCm??'','number','min="0" step="any"')+field('visitHead',`${t('head')} (${lu})`,s.headCm??'','number','min="0" step="any"')+field('visitFollowUp',t('followUp'),s.followUpDate||'','date')+`${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button type="button" class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`;const hasText=!!(s.provider||s.reason||s.observations||s.instructions||s.weightKg!==''||s.lengthCm!==''||s.headCm!=='');return sheetShell(t('moreVisit'),body,{label:t('save'),on:hasText&&validEventDateTime({date:s.date,hour:s.hour,minute:s.minute,period:s.period})&&startMinutes(s.date,s.hour,s.minute,s.period)<=nowM()});}
 function handoffSheet(s) { return sheetShell(t('handoff'),textareaField('text',t('note'),s.text||'',3,`aria-label="${t('handoff')}"`),{label:t('save'),on:!!s.text.trim()}); }
 // Edit sheets pick with the same chips as new entries (owner request, 2026-11-09); long lists keep a select.
 const choiceChips=(act,label,vals,cur,cls='')=>`<div class="form-field"><span class="fl">${label}</span><div class="chips" role="group" aria-label="${label}">${vals.map(([v,l])=>chipB(act,v,cur===v,l,cls)).join('')}</div></div>`;
@@ -2160,12 +2222,11 @@ const choices=(id,label,vals,cur)=>`<div class="form-field"><label class="fl" fo
 const adultChoices=()=>S.people.map(p=>personName(p)).filter(Boolean).map(n=>[n,shownName(n)]);
 // A new reminder starts with the signed-in adult; no one is chosen when that adult is not in the list.
 const signedInRecipient=()=>{const me=personName(S.me);return adultChoices().some(([name])=>name===me)?me:'';};
-// One typed box per time (931, 9:31 or 21:31) and the AM/PM list. When the typed text does not read as a time,
-// the parsed hour and minute are empty, so the next render shows the text as typed instead of a silent default.
-const clockChoices=(prefix,h,m,ap,label=t('time'))=>{const raw=S.sheet?.[prefix+'Clock'],v=(h===''||m==='')&&raw!=null?raw:h?`${h}:${m}`:'';return `<div class="clock-fields"><div class="form-field"><label class="fl" for="f-${prefix}Clock">${label}</label><input class="field" id="f-${prefix}Clock" data-fid="${prefix}Clock" data-clock type="text" inputmode="numeric" autocomplete="off" placeholder="9:30" value="${esc(v)}"></div>${choices(prefix+'Period',S.lang==='es'?'a. m. / p. m.':'AM / PM',S.lang==='es'?[['AM','a. m.'],['PM','p. m.']]:[['AM','AM'],['PM','PM']],ap)}</div>`;};
-// Reads a typed 12-hour time: 931, 0931, 9:31, 9.31 or 9:31 pm. AM or PM comes from the list or a typed a or p, never from the digits.
+// Standardized clock input across all forms: one numeric box (931, 9:31) and AM/PM chips.
+const clockChoices=(prefix,h,m,ap,label=t('time'))=>clockField(prefix,label,h,m,ap);
+// Reads a typed 12-hour time: 931, 0931, 9:31, 9.31 or 9:31 pm. AM or PM comes from the chips or a typed a or p, never from the digits.
 function parseClock(v){const m=String(v??'').toLowerCase().replace(/\s+/g,'').match(/^(\d{1,2})(?:[:.h]?(\d{2}))?(a|p)?\.?m?\.?$/);if(!m)return null;const h=+m[1],min=m[2]===undefined?0:+m[2];if(h<1||h>12||min>59)return null;return {hh:String(h),mm:pad(min),period:m[3]?(m[3]==='a'?'AM':'PM'):null};}
-function readClock(prefix,value,cm){const c=parseClock(value),hk=cm[prefix+'Hour'],mk=cm[prefix+'Minute'];if(!hk)return;S.sheet[hk]=c?c.hh:'';S.sheet[mk]=c?c.mm:'';if(c?.period){S.sheet[cm[prefix+'Period']]=c.period;const list=document.getElementById(`f-${prefix}Period`);if(list)list.value=c.period;}}
+function readClock(prefix,value,cm){const c=parseClock(value),hk=cm[prefix+'Hour'],mk=cm[prefix+'Minute'];if(!hk)return;S.sheet[hk]=c?c.hh:'';S.sheet[mk]=c?c.mm:'';if(c?.period){const pk=cm[prefix+'Period'];if(pk)S.sheet[pk]=c.period;}}
 // The end time has no date of its own: it is on the start day, or on the next day when it is earlier (a feed across midnight).
 // The length comes from the two clocks only, so a new date keeps it (and keeps a 30-second feed at 30 seconds).
 function rangeMinutes(h,m,p,eh,em,ep){const day=dayISO(0),start=startMinutes(day,h,m,p),end=startMinutes(day,eh,em,ep);return start===null||end===null?'':String(end>=start?end-start:end+1440-start);}
@@ -2200,9 +2261,10 @@ function followFeedEnd(s,id){
 // Owner, 2026-11-20: after midnight an 11:50 PM bottle read as tonight, so every feed form refused it as later than now.
 function followStartDay(s,id){
   if(s.dayEdited||!/^manual(Clock|Period)$/.test(id))return;
+  if(s.manualDate&&s.manualDate!==dayISO(0)&&!s.dayAuto)return;
   const at=startMinutes(dayISO(0),s.hour,s.minute,s.period);if(at===null)return;
   const day=at>nowM()&&nowM()-(at-1440)<=720?dayISO(-1):dayISO(0);if(day===s.manualDate)return;
-  s.manualDate=day;const box=$('[data-fid="manualDate"]');if(box)box.value=day;
+  s.manualDate=day;s.dayAuto=day!==dayISO(0);const box=$('[data-fid="manualDate"]');if(box)box.value=day;
 }
 function manualRange(s){
   const startMin=startMinutes(s.manualDate,s.hour,s.minute,s.period);
@@ -2234,7 +2296,7 @@ function syncRange(id){const s=S.sheet;let len;followStartDay(s,id);followFeedEn
 function editEnd(e){if(!['feed','bottle','pump','sleep'].includes(e.type))return {};const x=clockOf(e.endISO?instantMinutes(e.endISO):sleepEndOf(e));return {valueEndHour:x.hh,valueEndMinute:x.mm,valueEndPeriod:x.period};}
 // A start plus a length that ends after now. One rule draws the error and updates it while typing.
 const RANGE_KEYS={edit:['editDate','hh','mm','period','valueDur'],quick:['manualDate','hour','minute','period','duration']};
-function rangeLate(s){if(s.kind==='edit')return (positive(s.valueDur)||allowsZeroLength(s)&&validNumber(s.valueDur))&&!validEditRange(s,s.valueDur);const k=RANGE_KEYS[s.kind]||['manualDate','hour','minute','period','manualDuration'];return !(s.kind==='quick'&&s.completed)&&(positive(s[k[4]])||allowsZeroLength(s)&&validNumber(s[k[4]]))&&!validDurationRange(s,...k);}
+function rangeLate(s){if(s.kind==='edit')return !s.valueCompleted&&(positive(s.valueDur)||allowsZeroLength(s)&&validNumber(s.valueDur))&&!validEditRange(s,s.valueDur);const k=RANGE_KEYS[s.kind]||['manualDate','hour','minute','period','manualDuration'];return !(s.kind==='quick'&&s.completed)&&(positive(s[k[4]])||allowsZeroLength(s)&&validNumber(s[k[4]]))&&!validDurationRange(s,...k);}
 const lateError=(s,key)=>`<p class="field-error" role="status" data-range-err${rangeLate(s)?'':' hidden'}>${t(key)}</p>`;
 // The end time, its length and its error form one group under the start time.
 // Started earlier? and Change start: a typed time in the last 12 hours. A time later than now is yesterday's.
@@ -2281,7 +2343,7 @@ function editSheet(s) {
     return sheetShell(LittleDaysAlertsUI.L(S.lang,'editHeading'),body,save);
   }
   const ranged='valueEndHour' in s,day=field('editDay',t('dayL'),s.editDate,'date'),by=loggedByFields(s),note=textareaField('editNote',t('note'),s.editNote||'',3);
-  const started=clockField('edit',ranged||e.type==='diaper'?t('startedL'):t('time'),s.hh,s.mm,s.period);
+  const started=clockField('edit',ranged?t('startedL'):e.type==='diaper'?t('changedL'):t('time'),s.hh,s.mm,s.period);
   const ended=`<div class="range-end">${clockField('editEnd',t('endedL'),s.valueEndHour,s.valueEndMinute,s.valueEndPeriod)}<p class="cn range-len" data-range-len data-extra aria-live="polite"${allowsZeroLength(s)&&!positive(s.valueDur)?' hidden':''}>${rangeText(s.valueDur)}</p>${lateError(s,'invalidRange')}</div>`;
   let main='',more='',extra=false;
   if(e.type==='feed'){
@@ -2293,7 +2355,7 @@ function editSheet(s) {
     more=day+pairChips('editNap',t('sleepKind'),[['nap',t('nap')],['night',t('night')]],s.valueNap===true?'nap':s.valueNap===false?'night':'')+by+note;extra=true;
   }else if(e.type==='diaper'){
     main=pairChips('editKind',t('kindL'),[['W',t('wet')],['D',t('dirty')],['B',t('wetDirty')]],s.valueKind).replace('class="pair"','class="chips"')+started;
-    more=day+editHealthFields(e,s).replace(/^[\s\S]*?(<div class="form-field"><label class="fl" for="f-valueTex")/,'$1')+by+note;extra=true;
+    more=day+editDiaperDetails(s)+by+note;extra=true;
   }else if(e.type==='note'){
     main=textareaField('editNote',t('note'),s.editNote||'',3)+started;
     more=day+editOtherFields(e,s)+by;extra=true;
@@ -2349,27 +2411,29 @@ function splitClock(s,prefix){const start=instantMinutes(s.expected.start),date=
 function validSplit(s){return Date.parse(s.expected.start)<splitClock(s,'woke')&&splitClock(s,'woke')<splitClock(s,'slept')&&splitClock(s,'slept')<Date.parse(s.expected.end);}
 function splitSheet(s){return sheetShell(t('splitSleep'),clockChoices('woke',s.wokeHour,s.wokeMinute,s.wokePeriod,t('wokeAt'))+clockChoices('slept',s.sleptHour,s.sleptMinute,s.sleptPeriod,t('sleptAt')),{label:t('save'),on:validSplit(s)});}
 function editFeedingFields(e,s){
+  const vu=uLab(s.editVolUnit||'ml');
   if(e.type==='feed')return choiceChips('editSide',t('feed'),[['L',t('left')],['R',t('right')],...(e.side==='B'||s.valueSide==='B'?[['B',t('bothBreasts')]]:[])],s.valueSide);
-  if(e.type==='bottle')return field('valueMl',`${t('amount')} (mL)`,s.valueMl,'number','min="1" step="any"')+choiceChips('editMilk',t('milkWhat'),[['breast',t('milkBreast')],['formula',t('milkFormula')]],s.valueMilk);
-  if(e.type==='pump')return field('valueLeftMl',`${t('left')} (mL)`,s.valueLeftMl??'','number','min="0" step="any"')+field('valueRightMl',`${t('right')} (mL)`,s.valueRightMl??'','number','min="0" step="any"');
+  if(e.type==='bottle')return field('valueMl',`${t('amount')} (${vu})`,s.valueMl,'number','min="0.1" step="any"')+choiceChips('editMilk',t('milkWhat'),[['breast',t('milkBreast')],['formula',t('milkFormula')]],s.valueMilk);
+  if(e.type==='pump')return field('valueLeftMl',`${t('left')} (${vu})`,s.valueLeftMl??'','number','min="0" step="any"')+field('valueRightMl',`${t('right')} (${vu})`,s.valueRightMl??'','number','min="0" step="any"');
   if(e.type==='sleep')return choiceChips('editNap',t('sleepKind'),[['nap',t('nap')],['night',t('night')]],s.valueNap===true?'nap':s.valueNap===false?'night':'','big3');
   return '';
 }
 // Pale, black or red stool: the pediatrician warning shows wherever the color can be picked.
 const colWarn = col => ['pale', 'black', 'red'].includes(col) ? `<div class="warn">${ic('warn')}${t('callPed')}</div>` : '';
+const editDiaperDetails = s => choiceChips('editCol',t('color'),COLS.map(k=>[k,tt('col',k)]),s.valueCol||'')+`<div data-col-warn role="status">${colWarn(s.valueCol)}</div>`+choiceChips('editTex',t('texture'),TEXES.map(k=>[k,tt('tex',k)]),s.valueTex||'');
 function editHealthFields(e,s){
-  if(e.type==='diaper')return choiceChips('editKind',t('diaper'),[['W',t('wet')],['D',t('dirty')],['B',t('both')]],s.valueKind,'big3')+choices('valueTex',t('texture'),[['',t('notSet')],...TEXES.map(k=>[k,tt('tex',k)])],s.valueTex||'')+choices('valueCol',t('color'),[['',t('notSet')],...Object.keys(COLS).map(k=>[k,tt('col',k)])],s.valueCol||'')+`<div data-col-warn role="status">${colWarn(s.valueCol)}</div>`;
+  if(e.type==='diaper')return choiceChips('editKind',t('diaper'),[['W',t('wet')],['D',t('dirty')],['B',t('both')]],s.valueKind,'big3')+editDiaperDetails(s);
   if(e.type==='med')return field('valueName',t('medName'),s.valueName)+field('valueDose',t('dose'),s.valueDose,'number','min="0.01" step="any"')+choices('valueUnit',t('unit'),[['',t('chooseUnit')],['mg','mg'],['ml','mL'],['tablets','tablets'],['drops','drops']],s.valueUnit||'')+LittleDaysAlertsUI.medNextFieldHTML({id:'valueNext',value:s.valueNext,lang:S.lang,glyph,esc});
   if(e.type==='temp')return field('valueTemp',`${t('temp')} (°${s.valueTempUnit})`,s.valueTemp,'number','step="0.1"');
-  if(e.type==='growth')return field('valueKg',`${t('weight')} (kg)`,s.valueKg??'','number','min="0" step="any"')+field('valueCm',`${t('length')} (cm)`,s.valueCm??'','number','min="0" step="any"')+field('valueHead',`${t('head')} (cm)`,s.valueHead??'','number','min="0" step="any"');
+  if(e.type==='growth'){const wu=uLab(s.editWtUnit||'kg'),lu=uLab(s.editLenUnit||'cm');return field('valueKg',`${t('weight')} (${wu})`,s.valueKg??'','number','min="0" step="any"')+field('valueCm',`${t('length')} (${lu})`,s.valueCm??'','number','min="0" step="any"')+field('valueHead',`${t('head')} (${lu})`,s.valueHead??'','number','min="0" step="any"');}
   return '';
 }
 function editOtherFields(e,s){
   if(e.what==='appointment')return field('editDay',t('date'),s.editDate,'date')+clockChoices('edit',s.hh,s.mm,s.period)+loggedByFields(s)+field('editAppointmentTitle',t('appointmentReason'),s.valueTitle||'')+field('editAppointmentProvider',t('provider'),s.valueProvider||'')+field('editAppointmentLocation',t('location'),s.valueLocation||'')+textareaField('editNote',t('note'),s.editNote||'',2)+(resourceAllowed('notes','delete')?`<button type="button" class="btn" data-act="delete-entry">${t('deleteRecord')}</button>`:'');
-  if(e.what==='visit')return field('editDay',t('date'),s.editDate,'date')+clockChoices('edit',s.hh,s.mm,s.period)+loggedByFields(s)+field('editVisitReason',t('appointmentReason'),s.valueReason||'')+field('editVisitProvider',t('provider'),s.valueProvider||'')+textareaField('editObservations',t('observations'),s.valueObservations||'',3)+textareaField('editInstructions',t('providerInstructions'),s.valueInstructions||'',3)+field('editWeightKg',`${t('weight')} (kg)`,s.valueWeightKg??'','number','min="0" step="any"')+field('editLengthCm',`${t('length')} (cm)`,s.valueLengthCm??'','number','min="0" step="any"')+field('editHeadCm',`${t('head')} (cm)`,s.valueHeadCm??'','number','min="0" step="any"')+field('editFollowUp',t('followUp'),s.valueFollowUp||'','date')+`${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button type="button" class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`+(resourceAllowed('notes','delete')?`<button type="button" class="btn" data-act="delete-entry">${t('deleteRecord')}</button>`:'');
+  if(e.what==='visit'){const wu=uLab(s.editWtUnit||'kg'),lu=uLab(s.editLenUnit||'cm');return field('editDay',t('date'),s.editDate,'date')+clockChoices('edit',s.hh,s.mm,s.period)+loggedByFields(s)+field('editVisitReason',t('appointmentReason'),s.valueReason||'')+field('editVisitProvider',t('provider'),s.valueProvider||'')+textareaField('editObservations',t('observations'),s.valueObservations||'',3)+textareaField('editInstructions',t('providerInstructions'),s.valueInstructions||'',3)+field('editWeightKg',`${t('weight')} (${wu})`,s.valueWeightKg??'','number','min="0" step="any"')+field('editLengthCm',`${t('length')} (${lu})`,s.valueLengthCm??'','number','min="0" step="any"')+field('editHeadCm',`${t('head')} (${lu})`,s.valueHeadCm??'','number','min="0" step="any"')+field('editFollowUp',t('followUp'),s.valueFollowUp||'','date')+`${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button type="button" class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`+(resourceAllowed('notes','delete')?`<button type="button" class="btn" data-act="delete-entry">${t('deleteRecord')}</button>`:'');}
   let body='';
   if(e.type==='other'&&e.what==='solids')body+=field('editFood',t('food'),s.valueFood||'')+foodPreferenceHTML(s.valuePreference===undefined?e.preference:s.valuePreference,true)+field('editAmount',t('amountOptional'),s.valueAmount??'','number','min="0" step="any"');
-  if(e.type==='other'&&(e.what==='tummy'||e.what==='bath'))body+=`<div class="chips">${chipB('editCompleted','yes',!!s.valueCompleted,t('completed'),'sel-sleep')}</div>`+field('editDuration',t('duration'),s.valueDur??'','number','min="0" step="1"')+(!validEditRange(s,s.valueDur)?`<p class="field-error" role="status">${t('invalidRange')}</p>`:'');
+  if(e.type==='other'&&(e.what==='tummy'||e.what==='bath'))body+=`<div class="chips">${chipB('editCompleted','yes',!!s.valueCompleted,t('completed'),'sel-sleep')}</div>`+field('editDuration',t('duration'),s.valueDur??'','number','min="0" step="1"')+(!s.valueCompleted&&!validEditRange(s,s.valueDur)?`<p class="field-error" role="status">${t('invalidRange')}</p>`:'');
   if(e.type==='note'||e.what==='mile')body+=field('editTitle',t('moment'),s.editTitle||'')+`${photoPicker(s)}${s.photo?`<img class="note-photo" src="${s.photo}" alt="${esc(s.photoName||t('photoAdd'))}"><button class="btn" data-act="remove-photo">${t('removePhoto')}</button>`:''}`;
   if(e.type==='reminder')body+=choices('editRecipient',t('recipient'),adultChoices(),s.valueRecipient)+choices('editWhat',t('reminderFor'),[['feed',t('feed')],['medicine',t('medicine')],['sleep',t('sleep')]],s.valueWhat)+field('reminderDate',t('date'),s.valueDate,'date')+clockChoices('reminderEdit',s.valueHour,s.valueMinute,s.valuePeriod)+`<label class="chips">${chipB('editReminder','enabled',s.valueEnabled,t('enableReminder'),'sel-sleep')}</label>`;
   return body;
@@ -2414,7 +2478,7 @@ function confirmSheet(s){
 function correctionSheet(s){const started=localClock(s.start),date=new Intl.DateTimeFormat(S.lang==='es'?'es-MX':'en-US',{dateStyle:'medium',timeZone:LittleDaysZone.get()}).format(new Date(s.start));return sheetShell(t('correctTitle'),`<p><strong>${t('start')}:</strong> ${esc(date)} · ${clockAt(started.hour,started.minute,started.period)}</p><p>${t('correctHelp')}</p>${field('correctDate',t('date'),s.date,'date')}<div class="form-field">${clockChoices('correct',s.hour,s.minute,s.period,t('endTime'))}<p class="field-error" role="status" data-correction-error${validCorrection(s)?' hidden':''}>${correctionHint(s)}</p></div>`,{label:t('save'),on:validCorrection(s)});}
 const correctionHint=s=>s.correctClock&&!parseClock(s.correctClock)?t('hintClock'):t('correctRange');
 function validCorrection(s){if(!validDate(s.date)||!Number.isInteger(+s.hour)||+s.hour<1||+s.hour>12||!Number.isInteger(+s.minute)||+s.minute<0||+s.minute>59||!['AM','PM'].includes(s.period))return false;const end=Date.parse(localISOAt(isoDay(s.date)*1440+((+s.hour%12)+(s.period==='PM'?12:0))*60 + +s.minute)),start=Date.parse(s.start),limit=Math.min(Date.parse(s.maxEnd),Date.now());return Number.isFinite(end)&&Number.isFinite(start)&&end>start&&end-start<=86400000&&end<=limit;}
-function discardSheet(s){return `<div class="over"><aside class="bsheet" key="sheet:discard" data-sheet role="dialog" aria-modal="true" aria-label="${esc(t('discard'))}"><div class="grab"></div><div class="sh-head"><span></span><h2>${t('discard')}</h2><span></span></div><div class="sh-body"><p>${t('unsaved')}</p><button class="btn solid" data-act="keep">${t('keepEditing')}</button><button class="btn" data-act="discard">${t('discard')}</button></div></aside></div>`;}
+function discardSheet(s){return `<div class="over"><div class="scrim-bg" aria-hidden="true"></div><aside class="bsheet" key="sheet:discard" data-sheet role="dialog" aria-modal="true" aria-label="${esc(t('discard'))}"><div class="sh-head"><span></span><h2>${t('discard')}</h2><span></span></div><div class="sh-body"><p>${t('unsaved')}</p><button type="button" class="btn solid" data-act="keep">${t('keepEditing')}</button><button type="button" class="btn" data-act="discard">${t('discard')}</button></div></aside></div>`;}
 const SHEETS = {split:splitSheet, discard:discardSheet, edit:editSheet, quick: quickSheet, handoff: handoffSheet, reminder: reminderSheet, growth: growthSheet, feed: feedSheet, diaper: diaSheet, sleep: sleepSheet, more: moreSheet, settings: settingsSheet, care: careSheet, med: medSheet, temp: tempSheet, note: noteSheet, appointment:appointmentSheet, visit:visitSheet, duty: dutySheet, confirm: confirmSheet, correction:correctionSheet, normal: normalSheet};
 
 /* ---------- actions ---------- */
@@ -2589,7 +2653,7 @@ function offerDetailsWhenSaved(id,label){
 }
 function announceSaved(result,id,label,context){
   // One hop for one save, here where every save ends. The toast and the plain message are only words.
-  setTimeout(()=>LittleDaysBunny.react(),60);
+  LittleDaysBunny.react();
   if(result.nextTimerFailed){const key=result.nextTimerAmbiguous?'switchNextAmbiguous':'switchNextFailed';S.message=t(key);showDone(()=>t(key));return;}
   if(result.sleepDiscarded)label=()=>ft('sleepDiscarded');
   if(result.sleepEnded)label=()=>ft('autoSleepEnded');
@@ -2690,9 +2754,9 @@ async function saveQuick(s){
   return addEntries([e],()=>t('savedItem',t(s.what)),s.photoFile||null);
 }
 function editBase(e,s){if(e.type==='note')e.text=s.editNote||'';else e.note=s.editNote||'';e.t=isoDay(s.editDate)*1440+((+s.hh%12)+(s.period==='PM'?12:0))*60+(+s.mm||0);if(e.type==='note'||e.what==='mile'){e.title=s.editTitle||'';e.photo=s.photoRemoved?null:(s.photo||e.photo);e.photoName=s.photoRemoved?'':(s.photoName||e.photoName||'');}}
-function editEntryValues(e,s){editFeedValues(e,s);editHealthValues(e,s);editOtherValues(e,s);if(e.what==='appointment')Object.assign(e,{title:s.valueTitle.trim(),provider:s.valueProvider,location:s.valueLocation,note:s.editNote});if(e.what==='visit')Object.assign(e,{provider:s.valueProvider,reason:s.valueReason,observations:s.valueObservations,instructions:s.valueInstructions,weightKg:s.valueWeightKg===''?null:+s.valueWeightKg,lengthCm:s.valueLengthCm===''?null:+s.valueLengthCm,headCm:s.valueHeadCm===''?null:+s.valueHeadCm,followUpDate:s.valueFollowUp||null});}
-function editFeedValues(e,s){if(e.type==='feed')Object.assign(e,{side:s.valueSide,dur:+s.valueDur});if(e.type==='bottle')Object.assign(e,{ml:+s.valueMl,milk:s.valueMilk,dur:+s.valueDur});if(e.type==='pump'){e.sideAmounts={L:+s.valueLeftMl,R:+s.valueRightMl};e.leftMl=+s.valueLeftMl;e.rightMl=+s.valueRightMl;e.ml=+s.valueLeftMl + +s.valueRightMl;e.side='B';e.dur=+s.valueDur;}if(e.type==='sleep')Object.assign(e,{dur:+s.valueDur,nap:s.valueNap});}
-function editHealthValues(e,s){if(e.type==='diaper')Object.assign(e,{kind:s.valueKind,tex:s.valueTex||null,col:s.valueCol||null});if(e.type==='med')Object.assign(e,{name:s.valueName,dose:s.valueDose,unit:s.valueUnit,next:LittleDaysCareMath.parseMedNext(s.valueNext)});if(e.type==='temp')e.c=s.valueTempUnit==='F'?f2c(+s.valueTemp):+s.valueTemp;if(e.type==='growth'){for(const k of ['kg','cm','head'])delete e[k];if(s.valueKg!=='')e.kg=+s.valueKg;if(s.valueCm!=='')e.cm=+s.valueCm;if(s.valueHead!=='')e.head=+s.valueHead;}if(e.type==='reminder')Object.assign(e,{recipient:s.valueRecipient,what:s.valueWhat,enabled:s.valueEnabled,day:isoDay(s.valueDate),hour:+s.valueHour,minute:+s.valueMinute,period:s.valuePeriod});}
+function editEntryValues(e,s){editFeedValues(e,s);editHealthValues(e,s);editOtherValues(e,s);if(e.what==='appointment')Object.assign(e,{title:s.valueTitle.trim(),provider:s.valueProvider,location:s.valueLocation,note:s.editNote});if(e.what==='visit'){const wt=s.editWtUnit==='lb'?v=>+v*OZ_KG*16:v=>+v,ln=s.editLenUnit==='in'?v=>+v*2.54:v=>+v;Object.assign(e,{provider:s.valueProvider,reason:s.valueReason,observations:s.valueObservations,instructions:s.valueInstructions,weightKg:s.valueWeightKg===''?null:wt(s.valueWeightKg),lengthCm:s.valueLengthCm===''?null:ln(s.valueLengthCm),headCm:s.valueHeadCm===''?null:ln(s.valueHeadCm),followUpDate:s.valueFollowUp||null});}}
+function editFeedValues(e,s){const toMl=v=>s.editVolUnit==='oz'?Math.round(+v*ML):+v;if(e.type==='feed')Object.assign(e,{side:s.valueSide,dur:+s.valueDur});if(e.type==='bottle')Object.assign(e,{ml:toMl(s.valueMl),milk:s.valueMilk,dur:+s.valueDur});if(e.type==='pump'){const l=toMl(s.valueLeftMl),r=toMl(s.valueRightMl);e.sideAmounts={L:l,R:r};e.leftMl=l;e.rightMl=r;e.ml=l+r;e.side='B';e.dur=+s.valueDur;}if(e.type==='sleep')Object.assign(e,{dur:+s.valueDur,nap:s.valueNap});}
+function editHealthValues(e,s){if(e.type==='diaper')Object.assign(e,{kind:s.valueKind,tex:s.valueTex||null,col:s.valueCol||null});if(e.type==='med')Object.assign(e,{name:s.valueName,dose:s.valueDose,unit:s.valueUnit,next:LittleDaysCareMath.parseMedNext(s.valueNext)});if(e.type==='temp')e.c=s.valueTempUnit==='F'?f2c(+s.valueTemp):+s.valueTemp;if(e.type==='growth'){for(const k of ['kg','cm','head'])delete e[k];if(s.valueKg!=='')e.kg=s.editWtUnit==='lb'?+s.valueKg*OZ_KG*16:+s.valueKg;if(s.valueCm!=='')e.cm=s.editLenUnit==='in'?+s.valueCm*2.54:+s.valueCm;if(s.valueHead!=='')e.head=s.editLenUnit==='in'?+s.valueHead*2.54:+s.valueHead;}if(e.type==='reminder')Object.assign(e,{recipient:s.valueRecipient,what:s.valueWhat,enabled:s.valueEnabled,day:isoDay(s.valueDate),hour:+s.valueHour,minute:+s.valueMinute,period:s.valuePeriod});}
 function editOtherValues(e,s){if(e.type==='other'&&e.what==='solids')Object.assign(e,{food:s.valueFood.trim(),foodId:LITTLE_DAYS_FOODS.resolve(s.valueFood),preference:s.valuePreference===undefined?e.preference??null:s.valuePreference,amount:s.valueAmount===''?null:+s.valueAmount});if(e.type==='other'&&(e.what==='tummy'||e.what==='bath'))Object.assign(e,{dur:s.valueCompleted?null:(s.valueDur===''?null:+s.valueDur),completed:!!s.valueCompleted});}
 function reminderPayload(recipient,what,date,hour,minute,period,enabled){const day=isoDay(date),h=+hour,m=+minute;if(!Number.isFinite(day)||!Number.isInteger(h)||h<1||h>12||!Number.isInteger(m)||m<0||m>59)throw new Error(t('saveFailed'));return {recipient,what,scheduledAt:localISOAt(day*1440+(h%12+(period==='PM'?12:0))*60+m),enabled:!!enabled};}
 function editForAPI(e,s){
@@ -2703,7 +2767,7 @@ function editForAPI(e,s){
 }
 async function saveEdit(s){const original=findEntry(s.id);if(!original||!validEdit(original,s))return;const e={...original};editBase(e,s);editEntryValues(e,s);let body=e.type==='reminder'?reminderPayload(s.valueRecipient,s.valueWhat,s.valueDate,s.valueHour,s.valueMinute,s.valuePeriod,s.valueEnabled):editForAPI(e,s);if((e.type==='note'||e.what==='mile')&&s.photoRemoved&&!s.photoFile)body.removePhoto=true;body=s._preparedBody||(s._preparedBody=body);
   const draft=S.sheet,op=operationFor(s);S.busy=true;S.message='';render();try{const result=e.type==='reminder'?await LittleDaysAPI.writes.saveReminder(e.id,body,op):draft.photoFile?await LittleDaysAPI.writes.savePhoto({...body,id:e.id},draft.photoFile,op):await LittleDaysAPI.writes.updateEntry(e.id,body,op);const ctx={sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!(draft.photoFile||body.removePhoto||original.photo),operationOwner:s,growth:e.type==='growth'};await acceptWrite(result,()=>t('saved'),ctx);}catch(error){await recoverWrite(error,()=>t('saved'),{sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!(draft.photoFile||body.removePhoto||original.photo),operationOwner:s,growth:e.type==='growth',retry:()=>saveEdit(s)});}finally{S.busy=false;render();}}
-async function deleteEntry(s){if(!s||!window.confirm(t('confirmDelete')))return;return removeEntry(s,S.sheet,{retry:()=>deleteEntry(s)});}
+async function deleteEntry(s){if(!s)return;S.stopOpener=S.lastClick||'';S.confirmDelete={sheet:s,draft:S.sheet,more:{},at:{sheet:S.sheet,tab:S.tab}};render();}
 // The delete request itself, for the edit form (draft = its open form) and the Timeline swipe (no form; `more` adds its own callbacks and wording).
 async function removeEntry(s,draft,more={}){const owner=s._deleteOperation||(s._deleteOperation={}),op=operationFor(owner),label=more.label||(()=>t('saved')),isRem=String(s.id).startsWith('reminder:'),ctx={sheet:draft,close:!!draft,operationOwner:owner,growth:S.entries.some(x=>String(x.id)===String(s.id)&&x.type==='growth'),photoChanged:S.entries.some(x=>String(x.id)===String(s.id)&&!!x.photo),retry:()=>removeEntry(s,draft,more),...more};S.busy=true;S.message='';render();try{const result=isRem?await LittleDaysAPI.writes.deleteReminder(s.id,op,more.keepalive):await LittleDaysAPI.writes.deleteEntry(s.id,op,more.keepalive);await acceptWrite(result,label,ctx);}catch(error){await recoverWrite(error,label,ctx);}finally{S.busy=false;render();}}
 async function saveSplit(s){
@@ -2732,7 +2796,7 @@ async function saveOther(s){
   if(s.kind==='duty'&&SAVE_VALIDATORS.duty(s))return saveDuty(s);
 }
 async function saveAppointment(s){return addEntries([{type:'other',what:'appointment',title:s.title.trim(),provider:s.provider||'',location:s.location||'',note:s.note||'',t:startMinutes(s.date,s.hour,s.minute,s.period)}],()=>t('savedItem',t('appointment')));}
-async function saveVisit(s){return addEntries([{type:'note',what:'visit',provider:s.provider||'',reason:s.reason||'',observations:s.observations||'',instructions:s.instructions||'',weightKg:s.weightKg===''?null:+s.weightKg,lengthCm:s.lengthCm===''?null:+s.lengthCm,headCm:s.headCm===''?null:+s.headCm,followUpDate:s.followUpDate||null,t:startMinutes(s.date,s.hour,s.minute,s.period)}],()=>t('savedItem',t('visitRecord')),s.photoFile||null);}
+async function saveVisit(s){const wt=s.wu==='lb'?v=>+v*OZ_KG*16:v=>+v,ln=s.lu==='in'?v=>+v*2.54:v=>+v;return addEntries([{type:'note',what:'visit',provider:s.provider||'',reason:s.reason||'',observations:s.observations||'',instructions:s.instructions||'',weightKg:s.weightKg===''?null:wt(s.weightKg),lengthCm:s.lengthCm===''?null:ln(s.lengthCm),headCm:s.headCm===''?null:ln(s.headCm),followUpDate:s.followUpDate||null,t:startMinutes(s.date,s.hour,s.minute,s.period)}],()=>t('savedItem',t('visitRecord')),s.photoFile||null);}
 async function saveGrowth(s){
   if(!growthDateOk(s))return;
   const e={type:'growth',note:s.note||'',date:s.timeEdited?s.manualDate:dayISO(0),t:addTime(s)};
@@ -2743,7 +2807,7 @@ async function saveGrowth(s){
   if(e.kg||e.cm||e.head)return addEntries([e],()=>t('savedItem',t('growth')),null,{growth:true});
 }
 async function saveReminder(s){const draft=S.sheet,body=reminderPayload(s.recipient,s.what,s.date,s.hour,s.minute,s.period,s.enabled),op=operationFor(s);S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveReminder(s.id||null,body,op);await acceptWrite(result,()=>t('reminderLimited'),{sheet:draft,close:true,operationOwner:s});}catch(error){await recoverWrite(error,()=>t('reminderLimited'),{sheet:draft,close:true,operationOwner:s,retry:()=>saveReminder(s)});}finally{S.busy=false;render();}}
-async function saveDuty(s){const draft=S.sheet,op=operationFor(s);S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveDuty(s.who,s.note||'',op);await acceptWrite(result,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s});}catch(error){await recoverWrite(error,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,retry:()=>saveDuty(s)});}finally{S.busy=false;render();}}
+async function saveDuty(s){const draft=S.sheet,op=operationFor(s),onSaved=s.returnTo==='settings'?()=>{S.sheet={kind:'settings'};void LittleDaysAlertsUI.refresh(render);}:null;S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveDuty(s.who,s.note||'',op);await acceptWrite(result,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,onSaved});}catch(error){await recoverWrite(error,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,onSaved,retry:()=>saveDuty(s)});}finally{S.busy=false;render();}}
 async function persistPreferences(values,retry=false){if(S.busy||S.pendingSheetOperation&&!retry)return;const fingerprint=JSON.stringify(values);if(S.preferenceFingerprint!==fingerprint){S.preferenceFingerprint=fingerprint;S.preferenceOperation=null;}S.preferenceOperation||=crypto.randomUUID();S.busy=true;S.message=t('saving');render();const ctx={undoable:false,toast:false,onSaved:()=>{S.preferenceOperation=null;S.preferenceFingerprint='';},onTerminal:()=>{S.preferenceOperation=null;S.preferenceFingerprint='';},retry:()=>persistPreferences(values,true)};try{const result=await LittleDaysAPI.writes.savePreferences({...S.preferences,...values},S.preferenceOperation);await acceptWrite(result,'',ctx);}catch(error){await recoverWrite(error,'',ctx);}finally{S.busy=false;render();}}
 async function save() {
   const s=S.sheet;if(!s||S.busy||S.photoBusy||S.pendingSheetOperation&&S.retrySame!==s||hasUnresolvedSheet(s)&&S.retrySame!==s)return;
@@ -2846,14 +2910,14 @@ function formAction(a){switch(a){
     case 'open-more': S.sheet = {kind: 'more'}; break;
     case 'open-settings': S.sheet = {kind: 'settings'}; void LittleDaysAlertsUI.refresh(render); break;
     case 'night-open': if(S.sheet?.kind==='settings')S.sheet.nightOpen=!S.sheet.nightOpen; break;
-    case 'open-care': S.message='';S.sheet={kind:'care',careStart:'',careEnd:''};void refreshCare();break;
+    case 'open-care': S.message='';S.sheet={kind:'care',careStart:'',careEnd:'',returnTo:S.sheet?.kind==='settings'?'settings':null};void refreshCare();break;
     case 'open-med': {const c=currentClock(),d=dayISO(0);S.sheet=S.drafts.med||{kind:'med',name:'',dose:'',unit:'',next:'',date:d,...c,openedAtISO:new Date().toISOString(),openedSnap:{date:d,...c}};delete S.drafts.med;break;}
     case 'open-temp': S.sheet=S.drafts.temp||{kind:'temp',tu:DEFU.temp(unitsOf()),temperature:'',c:null,date:dayISO(0),...currentClock(),tempNote:''};delete S.drafts.temp;break;
     case 'open-growth': S.sheet=S.drafts.growth||{kind:'growth',weight:'',length:'',head:'',wu:DEFU.wt(unitsOf()),lu:DEFU.len(unitsOf()),hu:DEFU.len(unitsOf())};delete S.drafts.growth;break;
     case 'growth-birth': if(S.sheet?.kind==='growth'&&validDate(S.child?.birthDate))Object.assign(S.sheet,{manualDate:S.child.birthDate,timeEdited:true,dirty:true});break;
     case 'open-note': S.sheet=S.drafts.note||{kind:'note',text:'',photo:''};delete S.drafts.note;break;
     case 'open-appointment': S.sheet=S.drafts.appointment||{kind:'appointment',title:'',provider:'',location:'',note:'',date:dayISO(1),hour:'9',minute:'00',period:'AM'};delete S.drafts.appointment;break;
-    case 'open-visit': S.sheet=S.drafts.visit||{kind:'visit',provider:'',reason:'',observations:'',instructions:'',weightKg:'',lengthCm:'',headCm:'',followUpDate:'',date:dayISO(0),...currentClock(),photo:''};delete S.drafts.visit;break;
+    case 'open-visit': S.sheet=S.drafts.visit||{kind:'visit',provider:'',reason:'',observations:'',instructions:'',weightKg:'',lengthCm:'',headCm:'',wu:DEFU.wt(unitsOf()),lu:DEFU.len(unitsOf()),followUpDate:'',date:dayISO(0),...currentClock(),photo:''};delete S.drafts.visit;break;
     case 'open-handoff': S.sheet=S.drafts.handoff||{kind:'handoff',text:''};delete S.drafts.handoff;break;
     case 'open-reminder': S.sheet=S.drafts.reminder||{kind:'reminder',recipient:signedInRecipient(),what:'feed',date:dayISO(0),hour:'8',minute:'00',period:'AM',enabled:true};delete S.drafts.reminder;void LittleDaysAlertsUI.refresh(render);break;
     default:return false;}return true;}
@@ -2861,17 +2925,17 @@ function clockOf(t){const m=((Math.floor(t)%1440)+1440)%1440,h=Math.floor(m/60);
 function currentClock(){const c=clockOf(nowM());return {hour:c.hh,minute:c.mm,period:c.period};}
 // Typed time text belongs to the boxes on screen. A tab or mode change drops it, so old text cannot set a hint.
 function dropClockText(s){for(const k of Object.keys(s))if(/Clock$/.test(k))delete s[k];}
-function editAction(arg){const e=findEntry(arg);if(e){const c=clockOf(e.t),sides=e.sideAmounts||{},editDate=dayISO(dayOf(e.t));S.sheet=S.drafts.edit?.id===e.id?S.drafts.edit:{kind:'edit',id:e.id,editDate,...c,...editEnd(e),...loadedEdit(e),loadedTime:e.type==='med'&&e.timeISO?{date:editDate,hh:c.hh,mm:c.mm,period:c.period,timeISO:e.timeISO}:null,editNote:e.type==='note'?(e.text||''):(e.note||''),editTitle:e.title||'',valueTitle:e.title||'',valueProvider:e.provider||'',valueLocation:e.location||'',valueReason:e.reason||'',valueObservations:e.observations||'',valueInstructions:e.instructions||'',valueWeightKg:e.weightKg??'',valueLengthCm:e.lengthCm??'',valueHeadCm:e.headCm??'',valueFollowUp:e.followUpDate||'',valueSide:e.side,valueDur:e.dur,valueNap:e.nap,valueCompleted:e.completed,valueFood:e.food||'',valueAmount:e.amount??'',valueMl:e.ml,valueLeftMl:sides.L??e.leftMl??'',valueRightMl:sides.R??e.rightMl??'',valueMilk:e.milk,valueKind:e.kind,valueTex:e.tex,valueCol:e.col,valueName:e.name,valueDose:e.dose,valueUnit:e.unit,valueNext:e.next!=null?String(e.next):'',valueTempUnit:DEFU.temp(unitsOf()),valueTemp:e.c!=null?String(S.units[S.me]==='us'?c2f(e.c):e.c):'',valueKg:e.kg??'',valueCm:e.cm??'',valueHead:e.head??'',valueRecipient:e.recipient,valueWhat:e.what,valueEnabled:e.enabled,valueDate:validDate(e.day)?e.day:editDate,valueHour:String(e.hour||12),valueMinute:pad(e.minute||0),valuePeriod:e.period||'AM',photo:e.photo,photoName:e.photoName};if(e.type==='reminder')void LittleDaysAlertsUI.refresh(render);}delete S.drafts.edit;}
+function editAction(arg){const e=findEntry(arg);if(e){const c=clockOf(e.t),sides=e.sideAmounts||{},editDate=dayISO(dayOf(e.t)),u=unitsOf(),editVolUnit=DEFU.vol(u),editWtUnit=DEFU.wt(u),editLenUnit=DEFU.len(u),volShow=v=>v!=null&&v!==''?(editVolUnit==='oz'?volNum(v,'oz'):v):'',wtShow=v=>v!=null&&v!==''?(editWtUnit==='lb'?trimN(+v/(OZ_KG*16)):v):'',lenShow=v=>v!=null&&v!==''?(editLenUnit==='in'?trimN(+v/2.54):v):'';S.sheet=S.drafts.edit?.id===e.id?S.drafts.edit:{kind:'edit',id:e.id,editDate,...c,...editEnd(e),...loadedEdit(e),editVolUnit,editWtUnit,editLenUnit,loadedTime:e.type==='med'&&e.timeISO?{date:editDate,hh:c.hh,mm:c.mm,period:c.period,timeISO:e.timeISO}:null,editNote:e.type==='note'?(e.text||''):(e.note||''),editTitle:e.title||'',valueTitle:e.title||'',valueProvider:e.provider||'',valueLocation:e.location||'',valueReason:e.reason||'',valueObservations:e.observations||'',valueInstructions:e.instructions||'',valueWeightKg:wtShow(e.weightKg),valueLengthCm:lenShow(e.lengthCm),valueHeadCm:lenShow(e.headCm),valueFollowUp:e.followUpDate||'',valueSide:e.side,valueDur:e.dur,valueNap:e.nap,valueCompleted:e.completed,valueFood:e.food||'',valueAmount:e.amount??'',valueMl:volShow(e.ml),valueLeftMl:volShow(sides.L??e.leftMl),valueRightMl:volShow(sides.R??e.rightMl),valueMilk:e.milk,valueKind:e.kind,valueTex:e.tex,valueCol:e.col,valueName:e.name,valueDose:e.dose,valueUnit:e.unit,valueNext:e.next!=null?String(e.next):'',valueTempUnit:DEFU.temp(u),valueTemp:e.c!=null?String(u==='us'?trimN(c2f(e.c)):e.c):'',valueKg:wtShow(e.kg),valueCm:lenShow(e.cm),valueHead:lenShow(e.head),valueRecipient:e.recipient,valueWhat:e.what,valueEnabled:e.enabled,valueDate:validDate(e.day)?e.day:editDate,valueHour:String(e.hour||12),valueMinute:pad(e.minute||0),valuePeriod:e.period||'AM',photo:e.photo,photoName:e.photoName};if(e.type==='reminder')void LittleDaysAlertsUI.refresh(render);}delete S.drafts.edit;}
 function sheetAction(a,arg){const s=S.sheet;switch(a){
     // A pump timer or a manual draft would hide the picker: show the running timer's own panel (Gemini r1).
     case 'open-change-start': if(!activeTimer(arg))break;formAction(arg==='feed'?'open-feed':'open-sleep');Object.assign(S.sheet,{manual:false},arg==='feed'?{tab:shownRun()?.side==='bottle'?'bottle':'breast'}:{});feedAction('change-start',arg);break;
     case 'split':openSplit(s);break;
     case 'ftab':{const was=allowsZeroLength(s);if(s.early==='switch')s.early=null;s.tab=arg;dropClockText(s);resetRangeOnTab(s,was);break;}
     case 'logged-by':if(!loggedByLocked(s)){s.by=arg;s.dirty=true;}break;
-    case 'duty': S.sheet = {kind: 'duty', who: S.duty}; break;
-    case 'cancel': case 'scrim': if(S.sheet?.kind==='correction')return cancelCorrection(S.sheet);if(S.sheet?.kind==='discard'){S.sheet=S.sheet.draft;break;}if(S.sheet&&hasDraft(S.sheet)){S.sheet={kind:'discard',draft:S.sheet};break;}S.sheet=null;break;
+    case 'duty': S.sheet = {kind: 'duty', who: S.duty, returnTo: S.sheet?.kind==='settings'?'settings':null}; break;
+    case 'cancel': case 'scrim': if(S.sheet?.kind==='correction')return cancelCorrection(S.sheet);if(S.sheet?.kind==='discard'){S.sheet=S.sheet.draft;break;}if(S.sheet&&hasDraft(S.sheet)){S.sheet={kind:'discard',draft:S.sheet};break;}S.sheet=S.sheet?.returnTo==='settings'?{kind:'settings'}:null;if(S.sheet?.kind==='settings')void LittleDaysAlertsUI.refresh(render);break;
     case 'keep': S.sheet=s.draft;break;
-    case 'discard': {const after=s.after;releaseDraft(s.draft);delete S.drafts[s.draft.kind];S.sheet=null;if(S.retrySame===s.draft){clearOperation(s.draft);S.retrySame=null;S.pendingSheetOperation=null;S.retryAction=null;S.message='';}if(after?.type==='shortcut')openShortcut(after.arg);break;}
+    case 'discard': {const after=s.after,back=s.draft?.returnTo==='settings';releaseDraft(s.draft);delete S.drafts[s.draft.kind];S.sheet=back&&!after?{kind:'settings'}:null;if(S.sheet?.kind==='settings')void LittleDaysAlertsUI.refresh(render);if(S.retrySame===s.draft){clearOperation(s.draft);S.retrySame=null;S.pendingSheetOperation=null;S.retryAction=null;S.message='';}if(after?.type==='shortcut')openShortcut(after.arg);break;}
     case 'save': save(); break;
     case 'note-open': s.noteOpen=true;requestAnimationFrame(()=>document.getElementById('f-'+arg)?.focus({preventScroll:true}));break;
     // Focus the new group, not its date field, so a phone does not open the date picker by itself.
@@ -2893,7 +2957,7 @@ function feedAction(a,arg){const s=S.sheet;if(measurementAction(a,arg))return tr
     case 'start': case 'switch': case 'stop': case 'pumpTimer': return false;
     // The clocks restart at now, so the Start is untouched again: a Day the parent did not pick restarts at today (followStartDay
     // may have moved it; review r1), and earlier typing no longer steers Minutes or Ended (review r2). A picked Day keeps timeEdited.
-    case 'manual': s.manual=!s.manual;dropClockText(s);if(s.manual){s.early=null;const c=currentClock();delete s.manualMinutesTyped;if(s.dayEdited)s.manualDate ||= dayISO(0);else{s.manualDate=dayISO(0);delete s.timeEdited;}Object.assign(s,c,{endHour:c.hour,endMinute:c.minute,endPeriod:c.period,manualDuration:'0'});delete s.endEdited;}s.dirty=true;break;
+    case 'manual': s.manual=!s.manual;dropClockText(s);if(s.manual){s.early=null;const c=currentClock();delete s.manualMinutesTyped;if(s.dayEdited)s.manualDate ||= dayISO(0);else{s.manualDate=dayISO(0);delete s.dayAuto;delete s.timeEdited;}Object.assign(s,c,{endHour:c.hour,endMinute:c.minute,endPeriod:c.period,manualDuration:'0'});delete s.endEdited;}s.dirty=true;break;
     case 'manualSide': s.manualSide=arg;if(s.manual)s.dirty=true;break;
     case 'ml-set': setPreset(s,arg);break;
     case 'dkind': s.type=arg;s.dirty=true;break;
@@ -2943,6 +3007,8 @@ function viewAction(a,arg){const s=S.sheet;switch(a){
     case 'editSide': s.valueSide=arg;s.dirty=true;break;
     case 'editMilk': s.valueMilk=arg;s.dirty=true;break;
     case 'editKind': s.valueKind=arg;s.dirty=true;break;
+    case 'editTex': s.valueTex=s.valueTex===arg?null:arg;s.dirty=true;break;
+    case 'editCol': s.valueCol=s.valueCol===arg?null:arg;s.dirty=true;break;
     case 'editCompleted': s.valueCompleted=!s.valueCompleted;s.dirty=true;break;
     case 'remove-photo': if(S.sheet){if(S.sheet.photo?.startsWith?.('blob:'))URL.revokeObjectURL(S.sheet.photo);S.sheet.photo=null;S.sheet.photoFile=null;S.sheet.photoName='';S.sheet.photoRemoved=true;S.sheet.dirty=true;} break;
     case 'shortcut': if(S.sheet?.kind==='discard')break;if(S.sheet&&hasDraft(S.sheet))S.sheet={kind:'discard',draft:S.sheet,after:{type:'shortcut',arg}};else openShortcut(arg);break;
@@ -2972,11 +3038,13 @@ const TIMER_ACTS={
   'stop-sleep':()=>stopTimer('sleep',true),
   // Home pins one Stop per timer; it asks first (round 3). The sheet's confirm button runs the stop.
 };
-// Stopping a timer asks first (round 3): the confirm sheet carries the live Stop. True when this action was the question or its answer.
+// Stopping a timer or deleting a record asks first in an in-app bottom sheet (never native window.confirm).
 function stopGate(a){
-  if((a==='stop'&&S.run||a==='stop-sleep'&&S.sleepRun)&&!S.stopOk){S.confirmStop=a==='stop'?'feed':'sleep';S.confirmAt={sheet:S.sheet,tab:S.tab};S.stopOpener=S.lastClick||'';render();requestAnimationFrame(()=>document.querySelector('.confirm [data-act="stop-go"]')?.focus());return true;}
+  if((a==='stop'&&S.run||a==='stop-sleep'&&S.sleepRun)&&!S.stopOk){S.confirmStop=a==='stop'?'feed':'sleep';S.confirmAt={sheet:S.sheet,tab:S.tab};S.stopOpener=S.lastClick||'';render();return true;}
   if(a==='stop-keep'){S.confirmStop=null;render();return true;}
   if(a==='stop-go'){const w=S.confirmStop==='sleep'?'stop-sleep':'stop';S.confirmStop=null;S.stopOk=true;try{act(w,'');}finally{S.stopOk=false;}return true;}
+  if(a==='delete-confirm-keep'){S.confirmDelete=null;render();return true;}
+  if(a==='delete-confirm-go'){const d=S.confirmDelete;S.confirmDelete=null;if(d)void removeEntry(d.sheet,d.draft,d.more);else render();return true;}
   return false;
 }
 const BUSY_OK=new Set(['undo','swipe-undo']);
@@ -3020,7 +3088,7 @@ function alertHooks(){
     lang:S.lang,prefs:S.preferences,render,
     reloadState:async()=>{const next=await LittleDaysAPI.state();applyServerData(next,true);render();},
     toggleReminder:toggleReminderInline,
-    deleteReminder:id=>removeEntry({id},null,{label:()=>t('deleted')}),
+    deleteReminder:id=>{S.stopOpener=S.lastClick||'';S.confirmDelete={sheet:{id},draft:null,more:{label:()=>t('deleted')},at:{sheet:S.sheet,tab:S.tab}};render();},
     setSheetField:(k,v)=>{if(S.sheet){S.sheet[k]=v;S.sheet.dirty=true;render();}},
   };
 }
@@ -3050,11 +3118,16 @@ function confirmStopHTML(){
   const w=S.confirmStop;if(!w)return '';
   const feed=w==='feed',r=feed?S.run:S.sleepRun;
   const sub=feed?t('confirmFeedSub',sideWord(r?.side),r?runClock(timerElapsed(r)):''):t('asleepFor',r?durText(timerElapsed(r)):'');
-  return `<div class="overlay"><section class="confirm" key="stop:${esc(w)}:${esc(r?.id||'')}" role="dialog" aria-modal="true" aria-labelledby="c-title"><h2 id="c-title">${feed?t('stopThisFeed'):t('stopThisSleep')}</h2><p class="sub">${sub}</p><div class="actions"><button type="button" class="btn-primary" data-act="stop-go">${feed?t('stopFeed'):t('stopSleep')}</button><button type="button" class="back" data-act="stop-keep">${feed?t('keepFeeding'):t('keepSleeping')}</button></div></section></div>`;
+  return `<div class="overlay"><div class="scrim-bg" aria-hidden="true"></div><section class="confirm" key="stop:${esc(w)}:${esc(r?.id||'')}" role="dialog" aria-modal="true" aria-labelledby="c-title"><h2 id="c-title">${feed?t('stopThisFeed'):t('stopThisSleep')}</h2><p class="sub">${sub}</p><div class="actions"><button type="button" class="btn-primary" data-act="stop-go">${feed?t('stopFeed'):t('stopSleep')}</button><button type="button" class="back" data-act="stop-keep">${feed?t('keepFeeding'):t('keepSleeping')}</button></div></section></div>`;
 }
-// A form just closed: the click guard (see the click handler) holds the pinned Stop bar still for 400 ms.
-// The Stop question belongs to the sheet and tab it was asked on, and to a timer that still runs. Anything else (a form opens or closes, the tab changes, the timer ended elsewhere) removes it, so it never shows over something new.
-function settleConfirmStop(){const c=S.confirmStop,a=S.confirmAt;if(c&&((a&&(a.sheet!==S.sheet||a.tab!==S.tab))||!(c==='feed'?S.run:S.sleepRun)))S.confirmStop=null;}
+// In-app delete confirmation sheet: replaces native window.confirm() on edit and reminder deletion.
+function confirmDeleteHTML(){
+  const d=S.confirmDelete;if(!d)return '';
+  return `<div class="overlay"><div class="scrim-bg" aria-hidden="true"></div><section class="confirm" key="del:${esc(d.sheet?.id||'')}" role="dialog" aria-modal="true" aria-labelledby="c-del-title"><h2 id="c-del-title">${t('confirmDelete')}</h2><div class="actions"><button type="button" class="btn-primary" data-act="delete-confirm-go">${t('deleteRecord')}</button><button type="button" class="back" data-act="delete-confirm-keep">${t('cancel')}</button></div></section></div>`;
+}
+// A form just closed: the click guard (see the click handler) holds the Stop buttons still for 400 ms.
+// The Stop and Delete questions belong to the sheet and tab they were asked on. Anything else clears them, so they never show over something new.
+function settleConfirmStop(){const c=S.confirmStop,a=S.confirmAt;if(c&&((a&&(a.sheet!==S.sheet||a.tab!==S.tab))||!(c==='feed'?S.run:S.sleepRun)))S.confirmStop=null;const d=S.confirmDelete;if(d&&d.at&&(d.at.sheet!==S.sheet||d.at.tab!==S.tab))S.confirmDelete=null;}
 function markFormClosed(){if(!S.sheet&&S.hadSheet)S.overlayClosedAt=performance.now();S.hadSheet=!!S.sheet;}
 function appHTML() {
   if(S.tab==='chat'&&!LittleDaysAPI.ai)S.tab='home';
@@ -3068,10 +3141,11 @@ function appHTML() {
   const chat=S.tab==='chat',h1=chat?' id="chat-title" data-focus="chat-title" tabindex="-1"':'';
   const topLeft=chat?`<button type="button" class="back" data-act="chat-back">${glyph('back')}${t(S.chatBackTab==='more'?'tabMore':'tabHome')}</button>`:'<span></span>';
   const top=S.tab==='home'?'':`<header class="bar screen-top">${topLeft}<h1${h1}>${t(titles[S.tab]||'tabHome')}</h1>${S.tab==='log'?tlBarEnd():'<span></span>'}</header>`;
-  // The chat scrolls its own thread, so it skips the shared scroll area, the dock, and the bottom tab bar.
+  // The chat scrolls its own thread, so it skips the shared scroll area and the bottom tab bar.
   const screen=S.tab==='home'?homeHTML():S.tab==='log'?timelineHTML():S.tab==='charts'?chartsHTML():S.tab==='more'?moreTabHTML():photosHTML();
-  const body=chat?chatHTML():`<div class="scroll" data-scroll="${S.tab}">${screen}</div>${S.tab==='home'&&!S.sheet&&!layerOpen?dockHTML():''}${tabBarHTML()}`;
-  return `<div class="${cls}" lang="${S.lang}"><input id="retry-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" hidden><div class="main" ${S.sheet||S.confirmStop||layerOpen?'inert':''}>${top}${body}</div>${S.confirmStop||LittleDaysCryUI.sheetOpen()?sh.replace('data-sheet','inert data-sheet'):sh}${cry}${reports}${extras}${toast}${confirmStopHTML()}</div>`;
+  const body=chat?chatHTML():`<div class="scroll" data-scroll="${S.tab}">${screen}</div>${tabBarHTML()}`;
+  const hasOverlay=!!S.confirmStop||!!S.confirmDelete;
+  return `<div class="${cls}" lang="${S.lang}"><input id="retry-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" hidden><div class="main" ${S.sheet||hasOverlay||layerOpen?'inert':''}>${top}${body}</div>${hasOverlay||LittleDaysCryUI.sheetOpen()?sh.replace('data-sheet','inert data-sheet'):sh}${cry}${reports}${extras}${toast}${confirmStopHTML()}${confirmDeleteHTML()}</div>`;
 }
 const keyOf = e => e && e.dataset ? (e.dataset.focus ? 'focus|' + e.dataset.focus : e.dataset.act ? e.dataset.act + '|' + (e.dataset.arg || '') : e.dataset.fid ? 'fid|' + e.dataset.fid : '') : '';
 // Skip the page behind an open sheet: the Home dock and the Sleep sheet both hold Stop sleep.
@@ -3096,29 +3170,34 @@ function chartDayAt(event,root) {
   return dates[Math.max(0,Math.min(dates.length-1,Math.floor((event.clientX-box.left)/box.width*dates.length)))];
 }
 document.addEventListener('pointerdown',event=>{
+  if(!event.isPrimary||chartDrag)return;
   const root=event.target.closest?.('.plot[data-select]');
-  if(!root||event.button!==0||!event.target.closest('.hit'))return;
+  if(!root||(event.pointerType==='mouse'&&event.button!==0)||!event.target.closest('.hit'))return;
   const date=chartDayAt(event,root);if(!date)return;
-  chartDrag={root,date,x:event.clientX,y:event.clientY,moved:false};root.setPointerCapture(event.pointerId);
+  chartDrag={id:event.pointerId,root,date,x:event.clientX,y:event.clientY,moved:false};root.setPointerCapture(event.pointerId);
 });
 document.addEventListener('pointermove',event=>{
-  if(!chartDrag)return;
-  if(Math.hypot(event.clientX-chartDrag.x,event.clientY-chartDrag.y)>4)chartDrag.moved=true;
+  if(!chartDrag||event.pointerId!==chartDrag.id)return;
+  const dx=Math.abs(event.clientX-chartDrag.x),dy=Math.abs(event.clientY-chartDrag.y);
+  if(!chartDrag.moved&&dy>Math.max(8,dx)){endChartDrag();return;}
+  if(dx>4&&dx>=dy)chartDrag.moved=true;
   const date=chartDayAt(event,chartDrag.root);
-  if(chartDrag.moved&&date){event.preventDefault();selectChartDay(date,false,chartDrag.root.dataset.chart);}
+  if(chartDrag.moved&&date){selectChartDay(date,false,chartDrag.root.dataset.chart);}
 });
 function endChartDrag() {
+  if(!chartDrag)return;
   chartDrag=null;
   if(S.chartDirty&&!S.sheet&&!S.toast)render();
 }
 document.addEventListener('pointerup',event=>{
-  if(!chartDrag)return;
+  if(!chartDrag||event.pointerId!==chartDrag.id)return;
   const root=chartDrag.root, date=chartDayAt(event,root);
   if(date)selectChartDay(date,!chartDrag.moved,root.dataset.chart);
   endChartDrag();
 });
-document.addEventListener('pointercancel',endChartDrag);
-document.addEventListener('lostpointercapture',endChartDrag);
+document.addEventListener('pointercancel',event=>{if(chartDrag&&event.pointerId===chartDrag.id)endChartDrag();});
+document.addEventListener('lostpointercapture',event=>{if(chartDrag&&event.target===chartDrag.root)endChartDrag();});
+window.addEventListener('blur',endChartDrag);
 // The arrow keys move the pick from the chart's slider. Enter or Space on the picked day clears it.
 document.addEventListener('keydown',event=>{
   const hit=event.target.closest?.('.plot[data-select] .hit');
@@ -3131,45 +3210,61 @@ document.addEventListener('keydown',event=>{
   else if(event.key!=='Enter'&&event.key!==' ')return;
   event.preventDefault();selectChartDay(dates[next],event.key==='Enter'||event.key===' ',hit.closest('.plot').dataset.chart);
 });
-// Action swipes use Cancel, so drafts, in-flight saves and timers keep the button's behavior.
+// Full-screen swipe-to-dismiss follows standard iOS left-to-right direction starting past the 28 px Safari edge, covering forms, Crying, Reports, and Sleep plan (owner, 2026-12-02).
+const FORM_CLOSE_SEL='[data-act="cancel"],[data-act="cry-close"],[data-act="report-close"],[data-act="extras-plan-close"]';
 let formDrag=null,formSwiped=false;
 function resetFormDrag(d){
-  if(!d.node.isConnected)return;
+  if(!d?.node?.isConnected)return;
   const transform=getComputedStyle(d.node).transform;d.node.style.transform='';
   if(factMotion.matches||transform==='none'){d.node.classList.remove('form-dragging');return;}
-  const animation=d.node.animate([{transform},{transform:'translateX(0)'}],{duration:160,easing:'cubic-bezier(0.23, 1, 0.32, 1)'});
-  animation.onfinish=()=>d.node.classList.remove('form-dragging');
+  const animation=d.node.animate([{transform},{transform:'translateX(0)'}],{duration:160,easing:EASE_OUT});
+  animation.onfinish=animation.oncancel=()=>d.node.classList.remove('form-dragging');
 }
 document.addEventListener('pointerdown',ev=>{
+  if(!ev.isPrimary)return;
   formSwiped=false;
-  const node=ev.target.closest?.('.formscreen'),cancel=node?.querySelector('[data-act="cancel"]');
-  if(!ev.isPrimary||(ev.pointerType==='mouse'&&ev.button!==0)||!cancel||cancel.disabled||S.confirmStop||ev.target.closest('input,textarea,select,button,a,summary,[contenteditable]'))return;
+  if(formDrag||ev.clientX<28)return;
+  const node=ev.target.closest?.('.formscreen'),closeBtn=node?.querySelector(FORM_CLOSE_SEL);
+  if((ev.pointerType==='mouse'&&ev.button!==0)||!closeBtn||closeBtn.disabled||S.confirmStop||S.confirmDelete||ev.target.closest('input,textarea,select,button,a,summary,[contenteditable]'))return;
   const transform=getComputedStyle(node).transform,base=transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
   node.getAnimations().forEach(a=>a.cancel());node.style.transform=base?`translateX(${base}px)`:'';
-  formDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,base,node,sheet:S.sheet,on:false};
+  formDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,t0:performance.now(),base,node,closeAct:closeBtn.dataset.act,sheet:S.sheet,on:false};
 });
 document.addEventListener('pointermove',ev=>{
   const d=formDrag;if(!d||ev.pointerId!==d.id)return;
   if(!d.node.isConnected||d.sheet!==S.sheet){formDrag=null;return;}
   const dx=ev.clientX-d.x,dy=ev.clientY-d.y;
   if(!d.on){
-    if(Math.abs(dy)>Math.max(10,Math.abs(dx))||dx>10){formDrag=null;resetFormDrag(d);return;}
-    if(dx>=-10||Math.abs(dx)<=Math.abs(dy))return;
-    d.on=true;d.node.classList.add('form-dragging');d.node.setPointerCapture(ev.pointerId);
+    if(Math.abs(dy)>Math.max(10,Math.abs(dx))||dx<-10){formDrag=null;resetFormDrag(d);return;}
+    if(dx<=10||Math.abs(dx)<=Math.abs(dy))return;
+    d.on=true;d.node.classList.add('form-dragging');try{d.node.setPointerCapture(ev.pointerId);}catch{}
   }
-  ev.preventDefault();d.node.style.transform=`translateX(${Math.min(0,d.base+dx)}px)`;
-},{passive:false});
+  d.node.style.transform=`translateX(${Math.max(0,d.base+dx)}px)`;
+});
 function endFormDrag(ev,cancelled){
-  const d=formDrag;if(!d||ev.pointerId!==d.id)return;formDrag=null;
+  const d=formDrag;if(!d||(ev&&ev.pointerId!==d.id))return;formDrag=null;
   if(!d.node.isConnected||d.sheet!==S.sheet)return;
   if(d.on)formSwiped=true;
-  const cancel=d.node.querySelector('[data-act="cancel"]');
-  if(d.on&&!cancelled&&!cancel?.disabled&&swipeDirection(ev.clientX-d.x,ev.clientY-d.y)===1){act('cancel');if(!d.node.isConnected)return;}
+  const closeBtn=d.node.querySelector(FORM_CLOSE_SEL);
+  const dx=ev?ev.clientX-d.x:0,dy=ev?ev.clientY-d.y:0,dt=performance.now()-d.t0;
+  const committed=d.on&&!cancelled&&!closeBtn?.disabled&&((swipeDirection(dx,dy)===-1)||(swipeVelocityDir(dx,dy,dt)===-1));
+  if(committed){
+    const dirty=d.closeAct==='cancel'&&hasDraft(S.sheet);
+    if(!dirty&&!factMotion.matches&&!document.hidden){
+      const current=getComputedStyle(d.node).transform;
+      const anim=d.node.animate([{transform:current==='none'?'translateX(0)':current},{transform:'translateX(100%)'}],{duration:160,easing:EASE_OUT,fill:'forwards'});
+      anim.onfinish=()=>{d.node.classList.remove('form-dragging');act(d.closeAct);};
+      anim.oncancel=()=>resetFormDrag(d);
+      return;
+    }
+    act(d.closeAct);if(!d.node.isConnected)return;
+  }
   resetFormDrag(d);
 }
 document.addEventListener('pointerup',ev=>endFormDrag(ev,false));
 document.addEventListener('pointercancel',ev=>endFormDrag(ev,true));
-document.addEventListener('lostpointercapture',ev=>{if(ev.target===formDrag?.node)endFormDrag(ev,true);});
+document.addEventListener('lostpointercapture',ev=>{if(formDrag?.on&&ev.target===formDrag.node&&(!ev.pointerId||ev.pointerId===formDrag.id))endFormDrag(ev,true);});
+window.addEventListener('blur',()=>endFormDrag(null,true));
 document.addEventListener('click',ev=>{if(formSwiped){formSwiped=false;ev.preventDefault();ev.stopImmediatePropagation();}},true);
 document.addEventListener('keydown',()=>{formSwiped=false;},true);
 let lastSheetKind = null, lastConfirm = false, keyboardInput = false;
@@ -3228,7 +3323,13 @@ function render() {
   if(factSwipe&&S.auth==='ready'&&S.tab==='home'){factRedraw='full';return;}
   factRedraw=false;
   if(S.tab==='home')S.homeRenderedMinute=`${todayISO()}:${nowM()}`;
-  const hadApp=!!$('#stage .main'), previousEntrances=new Set([...document.querySelectorAll('.bsheet,.overlay .confirm,.toast')].map(el=>el.getAttribute('key')));
+  const hadApp=!!$('#stage .main'), previousOverlayEls=[...document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')];
+  const previousEntrances=new Set(previousOverlayEls.map(el=>el.getAttribute('key')));
+  const appEl=$('#stage .app'), hadTabbar=!!appEl?.querySelector('.tabbar')&&!appEl?.classList.contains('form-open'), hadFormFoot=!!appEl?.classList.contains('form-open')&&!!appEl?.querySelector('.formscreen.with-save > .sh-foot');
+  const exitSnapshots=hadApp&&!keyboardInput&&!factMotion.matches&&!document.hidden?previousOverlayEls.map(el=>{
+    const toast=el.matches('.toast'),wrapper=toast?el:el.parentElement;
+    return {key:el.getAttribute('key'),toast,clone:wrapper.cloneNode(true),hadTabbar,hadFormFoot};
+  }):[];
   LittleDaysBunny.release();
   syncTheme();
   const key = keyOf(document.activeElement), typed = typedField(document.activeElement);
@@ -3247,24 +3348,55 @@ function render() {
   LittleDaysBunny.scan();
   const sb2 = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'); if (sb2 && sbKey && sbKey === sheetScrollKey(sb2)) sb2.scrollTop = sbt;
   if(S.busy||S.pendingSheetOperation){document.querySelectorAll('[data-sheet] input,[data-sheet] select,[data-sheet] textarea,[data-sheet] button').forEach(el=>{if(!S.busy&&!hasUnresolvedSheet(S.sheet)&&el.matches('[data-act="delete-entry"]')||el.closest('.settings-card')||el.matches('[data-act="retry-write"]')||el.matches('.portrait-file')&&portraitOpen()&&!S.pendingSheetOperation)return;const retrying=S.retrySame&&(S.retrySame===S.sheet||S.sheet?.kind==='discard'&&S.sheet.draft===S.retrySame),retrySave=retrying&&el.matches('[data-act="save"]'),discardControl=retrying&&['cancel','keep','discard'].includes(el.dataset.act);if(!retrySave&&!discardControl&&!el.matches('[data-act="undo"]'))el.disabled=true;});}
-  const kind = S.sheet ? S.sheet.kind : null;
-  if (kind && kind !== lastSheetKind) { const c = $('[data-sheet] [data-act="cancel"]') || $('[data-sheet] button:not([disabled])'); if (c) c.focus({preventScroll: true}); }   // a new sheet starts on Cancel; a confirm with no Cancel starts on its first button
+  const kind = S.sheet ? S.sheet.kind : null, hasConfirm = !!(S.confirmStop || S.confirmDelete);
+  if (hasConfirm && !lastConfirm) { const c = $('.overlay .confirm .back') || $('.overlay .confirm button:not([disabled])'); if (c) c.focus({preventScroll: true}); }
+  else if (kind && kind !== lastSheetKind) { const c = $('[data-sheet] [data-act="cancel"]') || $('[data-sheet] button:not([disabled])'); if (c) c.focus({preventScroll: true}); }   // a new sheet starts on Cancel; a confirm with no Cancel starts on its first button
   else if (!kind && lastSheetKind && S.opener) { const o = byKey(S.opener); S.opener = null; if (o) o.focus({preventScroll: true}); }  // closing returns to the button that opened it
-  else if (lastConfirm && !S.confirmStop && returnToStopButton()) { /* the Stop confirm closed: focus is back on the Stop button that asked */ }
+  else if (lastConfirm && !hasConfirm && returnToStopButton()) { /* the Stop/Delete confirm closed: focus is back on the opener */ }
   else refocus(key, key==='fid|ai-question'&&typed?.value!==S.chat.draft?null:typed);
   if(S.tab==='chat')fitChatField();
   lastSheetKind = kind;
-  lastConfirm = !!S.confirmStop;
+  lastConfirm = hasConfirm;
   startWaitingPortrait();  // every request ends with a render, so a waiting portrait pick starts as soon as nothing else runs
+  // Faster exits (WC-79: 120 ms toast, 140 ms sheet/confirm) play inside inert #exit-layer with stripped selectors so DOM state updates immediately.
+  const exitLayer=$('#exit-layer');
+  if(exitLayer){
+    exitLayer.replaceChildren();
+    const currentKeys=new Set([...document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')].map(el=>el.getAttribute('key')));
+    for(const snap of exitSnapshots){
+      if(currentKeys.has(snap.key))continue;
+      const root=snap.clone;
+      root.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
+      root.querySelectorAll('[data-sheet],[data-cry-sheet],[data-act],[role],[aria-modal]').forEach(n=>{n.removeAttribute('data-sheet');n.removeAttribute('data-cry-sheet');n.removeAttribute('data-act');n.removeAttribute('role');n.removeAttribute('aria-modal');});
+      for(const n of [root,...root.querySelectorAll('*')]){
+        if(n.classList.contains('over')){n.classList.replace('over','exit-over');}
+        if(n.classList.contains('overlay')){n.classList.replace('overlay','exit-overlay');}
+        if(n.classList.contains('bsheet')){n.classList.replace('bsheet','exit-sheet');}
+        if(n.classList.contains('confirm')){n.classList.replace('confirm','exit-confirm');}
+        if(n.classList.contains('toast')){n.classList.replace('toast','exit-toast');if(snap.hadTabbar)n.classList.add('over-tabbar');else if(snap.hadFormFoot)n.classList.add('over-foot');}
+      }
+      exitLayer.append(root);
+      const timing={duration:snap.toast?120:140,easing:EASE_OUT,fill:'forwards'};
+      if(snap.toast){
+        const anim=root.animate([{opacity:1,transform:'translateX(-50%) translateY(0)'},{opacity:0,transform:'translateX(-50%) translateY(8px)'}],timing);
+        anim.id='ui-exit';anim.onfinish=anim.oncancel=()=>root.remove();
+      }else{
+        const panel=root.querySelector('.exit-sheet,.exit-confirm'),scrim=root.querySelector('.scrim-bg');
+        const anim=panel?.animate([{transform:'translateY(0)'},{transform:'translateY(8px)'}],timing);
+        if(anim){anim.id='ui-exit';anim.onfinish=anim.oncancel=()=>root.remove();}else root.remove();
+        if(scrim)scrim.animate([{opacity:1},{opacity:0}],timing).id='ui-exit-scrim';
+      }
+    }
+  }
   // A redraw of the same notice or question settles immediately; only a new one enters.
   if(hadApp&&!keyboardInput&&!factMotion.matches&&!document.hidden){
-    for(const el of document.querySelectorAll('.bsheet,.overlay .confirm,.toast')){
+    for(const el of document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')){
       if(previousEntrances.has(el.getAttribute('key')))continue;
-      // Sheets sit on the bottom edge: they rise 8 px with no scale (a scale lifts the edge off the screen), and the scrim fades in with them.
-      const toast=el.matches('.toast'),base=toast?'translateX(-50%) ':'',timing={duration:toast?140:180,easing:'cubic-bezier(0.23, 1, 0.32, 1)'};
+      // Sheets sit on the bottom edge: they rise 8 px with no scale (a scale lifts the edge off the screen), and the independent scrim fades in with them.
+      const toast=el.matches('.toast'),base=toast?'translateX(-50%) ':'',timing={duration:toast?140:180,easing:EASE_OUT};
       const animation=el.animate(toast?[{opacity:0,transform:`${base}translateY(8px)`},{opacity:1,transform:`${base}translateY(0)`}]:[{transform:'translateY(8px)'},{transform:'translateY(0)'}],timing);
       animation.id='ui-enter';
-      if(!toast)el.parentElement.animate([{opacity:0},{opacity:1}],timing).id='ui-scrim';
+      if(!toast){const scrim=el.parentElement?.querySelector('.scrim-bg');if(scrim)scrim.animate([{opacity:0},{opacity:1}],timing).id='ui-scrim';}
     }
   }
 }
@@ -3273,7 +3405,7 @@ document.addEventListener('click', ev => {
   if (b.dataset.act === 'scrim') { if (ev.target === b) act('cancel'); return; }
   if (b.getAttribute('aria-disabled') === 'true') return;
   // The form's Save sits over the top of the pinned Stop bar. A second tap on Save, or the tap that closes a picker, must not press Stop under it. Resume sleep and Finish bottle are safe to press and act at once.
-  if (b.closest('.dock:not(.in-sheet)') && ['stop','stop-sleep'].includes(b.dataset.act) && performance.now() - (S.overlayClosedAt ?? -1e9) < 400) return;
+  if (b.closest('.run-card, .dock:not(.in-sheet)') && ['stop','stop-sleep'].includes(b.dataset.act) && performance.now() - (S.overlayClosedAt ?? -1e9) < 400) return;
   if (!S.sheet) S.opener = keyOf(b);
   S.lastClick = keyOf(b);
   act(b.dataset.act, b.dataset.arg);
@@ -3305,16 +3437,16 @@ const SAVE_VALIDATORS={
 function hasUnresolvedSheet(sheet){return Object.values(S.pendingOps||{}).some(op=>op.context?.sheet===sheet);}
 function updateSaveState(s){const yes=(SAVE_VALIDATORS[s.kind]?.(s)??true)&&!S.busy&&!S.photoBusy&&(!S.pendingSheetOperation||S.retrySame===s)&&(!hasUnresolvedSheet(s)||S.retrySame===s),b=$('.sh-foot [data-act="save"]');if(b){const on=yes||b.hasAttribute('data-always');b.disabled=!on;if(on)b.removeAttribute('aria-disabled');else b.setAttribute('aria-disabled','true');}const h=$('[data-save-hint]');if(h&&(b||s.kind==='diaper')&&!b?.hasAttribute('data-always')){const msg=saveHint(s);h.hidden=!msg;h.textContent=msg;}const err=$('[data-range-err]');if(err)err.hidden=!rangeLate(s);const correctionError=document.querySelector('[data-correction-error]');if(correctionError){correctionError.hidden=validCorrection(s);correctionError.textContent=correctionHint(s);}document.querySelectorAll('[data-sheet] .sleep-start').forEach(button=>{button.disabled=!yes;});if(S.run?.side==='bottle')document.querySelectorAll('[data-sheet] [data-act="switch"],[data-sheet] [data-act="stop"]').forEach(button=>{button.disabled=!bottleAmountOk(s)||S.busy||!!S.pendingSheetOperation||hasUnresolvedSheet(s);});const eh=$('[data-early-hint]');if(eh){const msg=earlyHint(s);eh.hidden=!msg;eh.textContent=msg;}}
 function updateInput(id,value){if(id==='valueCol'){const w=$('[data-col-warn]');if(w)w.innerHTML=colWarn(value);}
-  const map={appointmentTitle:'title',appointmentProvider:'provider',appointmentLocation:'location',appointmentDate:'date',appointmentNote:'note',visitProvider:'provider',visitReason:'reason',visitDate:'date',visitObservations:'observations',visitInstructions:'instructions',visitWeight:'weightKg',visitLength:'lengthCm',visitHead:'headCm',visitFollowUp:'followUpDate',editAppointmentTitle:'valueTitle',editAppointmentProvider:'valueProvider',editAppointmentLocation:'valueLocation',editObservations:'valueObservations',editInstructions:'valueInstructions',editVisitProvider:'valueProvider',editVisitReason:'valueReason',editWeightKg:'valueWeightKg',editLengthCm:'valueLengthCm',editHeadCm:'valueHeadCm',editFollowUp:'valueFollowUp',eventNote:'note',manualDate:'manualDate',manualDuration:'manualDuration',note:'text',text:'text',food:'food',amount:'amount',editFood:'valueFood',editAmount:'valueAmount',editDuration:'valueDur',duration:'duration',moment:'moment',name:'name',dose:'dose',unit:'unit',next:'next',valueNext:'valueNext',medDate:'date',tempDate:'date',temperature:'temperature',weight:'weight',length:'length',head:'head',recipient:'recipient',remindDay:'date',remindWhat:'what',reminderDate:'valueDate',tempNote:'tempNote',medNote:'note',editDay:'editDate',editNote:'editNote',editTitle:'editTitle',editRecipient:'valueRecipient',editWhat:'valueWhat',photo:'photo',valueDur:'valueDur',valueMl:'valueMl',valueLeftMl:'valueLeftMl',valueRightMl:'valueRightMl',valueTex:'valueTex',valueCol:'valueCol',valueName:'valueName',valueDose:'valueDose',valueUnit:'valueUnit',valueTemp:'valueTemp',valueKg:'valueKg',valueCm:'valueCm',valueHead:'valueHead',correctDate:'date',careStart:'careStart',careEnd:'careEnd'};const cm={appointmentHour:'hour',appointmentMinute:'minute',appointmentPeriod:'period',visitHour:'hour',visitMinute:'minute',visitPeriod:'period',medHour:'hour',medMinute:'minute',medPeriod:'period',earlyHour:'earlyHour',earlyMinute:'earlyMinute',earlyPeriod:'earlyPeriod',manualHour:'hour',manualMinute:'minute',manualPeriod:'period',manualEndHour:'endHour',manualEndMinute:'endMinute',manualEndPeriod:'endPeriod',editEndHour:'valueEndHour',editEndMinute:'valueEndMinute',editEndPeriod:'valueEndPeriod',remindHour:'hour',remindMinute:'minute',remindPeriod:'period',reminderEditHour:'valueHour',reminderEditMinute:'valueMinute',reminderEditPeriod:'valuePeriod',editHour:'hh',editMinute:'mm',editPeriod:'period',tempHour:'hour',tempMinute:'minute',tempPeriod:'period',correctHour:'hour',correctMinute:'minute',correctPeriod:'period'};S.sheet[cm[id]||map[id]||id]=value;
+  const map={appointmentTitle:'title',appointmentProvider:'provider',appointmentLocation:'location',appointmentDate:'date',appointmentNote:'note',visitProvider:'provider',visitReason:'reason',visitDate:'date',visitObservations:'observations',visitInstructions:'instructions',visitWeight:'weightKg',visitLength:'lengthCm',visitHead:'headCm',visitFollowUp:'followUpDate',editAppointmentTitle:'valueTitle',editAppointmentProvider:'valueProvider',editAppointmentLocation:'valueLocation',editObservations:'valueObservations',editInstructions:'valueInstructions',editVisitProvider:'valueProvider',editVisitReason:'valueReason',editWeightKg:'valueWeightKg',editLengthCm:'valueLengthCm',editHeadCm:'valueHeadCm',editFollowUp:'valueFollowUp',eventNote:'note',manualDate:'manualDate',manualDuration:'manualDuration',note:'text',text:'text',food:'food',amount:'amount',editFood:'valueFood',editAmount:'valueAmount',editDuration:'valueDur',duration:'duration',moment:'moment',name:'name',dose:'dose',unit:'unit',next:'next',valueNext:'valueNext',medDate:'date',tempDate:'date',temperature:'temperature',weight:'weight',length:'length',head:'head',recipient:'recipient',remindDay:'date',remindWhat:'what',reminderDate:'valueDate',tempNote:'tempNote',medNote:'note',editDay:'editDate',editNote:'editNote',editTitle:'editTitle',editRecipient:'valueRecipient',editWhat:'valueWhat',photo:'photo',valueDur:'valueDur',valueMl:'valueMl',valueLeftMl:'valueLeftMl',valueRightMl:'valueRightMl',valueTex:'valueTex',valueCol:'valueCol',valueName:'valueName',valueDose:'valueDose',valueUnit:'valueUnit',valueTemp:'valueTemp',valueKg:'valueKg',valueCm:'valueCm',valueHead:'valueHead',correctDate:'date',careStart:'careStart',careEnd:'careEnd'};const cm={appointmentHour:'hour',appointmentMinute:'minute',appointmentPeriod:'period',visitHour:'hour',visitMinute:'minute',visitPeriod:'period',medHour:'hour',medMinute:'minute',medPeriod:'period',earlyHour:'earlyHour',earlyMinute:'earlyMinute',earlyPeriod:'earlyPeriod',manualHour:'hour',manualMinute:'minute',manualPeriod:'period',manualEndHour:'endHour',manualEndMinute:'endMinute',manualEndPeriod:'endPeriod',editEndHour:'valueEndHour',editEndMinute:'valueEndMinute',editEndPeriod:'valueEndPeriod',remindHour:'hour',remindMinute:'minute',remindPeriod:'period',reminderEditHour:'valueHour',reminderEditMinute:'valueMinute',reminderEditPeriod:'valuePeriod',editHour:'hh',editMinute:'mm',editPeriod:'period',tempHour:'hour',tempMinute:'minute',tempPeriod:'period',correctHour:'hour',correctMinute:'minute',correctPeriod:'period',wokeHour:'wokeHour',wokeMinute:'wokeMinute',wokePeriod:'wokePeriod',sleptHour:'sleptHour',sleptMinute:'sleptMinute',sleptPeriod:'sleptPeriod',careStartHour:'careStartHour',careStartMinute:'careStartMinute',careStartPeriod:'careStartPeriod',careEndHour:'careEndHour',careEndMinute:'careEndMinute',careEndPeriod:'careEndPeriod'};S.sheet[cm[id]||map[id]||id]=value;
   if(id==='next'||id==='valueNext'){const bad=!LittleDaysCareMath.validMedNext(value),wrap=$('[data-med-next-wrap]'),err=$('[data-med-next-err]');if(wrap)wrap.classList.toggle('bad',bad);if(err)err.hidden=!bad;}
   // Fields update in place: a full render while typing would steal focus after the first digit.
   // Until a date or time is typed, an untouched range saves at the time of the tap.
-  if(/Clock$/.test(id))readClock(id.slice(0,-5),value,{...cm,wokeHour:'wokeHour',wokeMinute:'wokeMinute',wokePeriod:'wokePeriod',sleptHour:'sleptHour',sleptMinute:'sleptMinute',sleptPeriod:'sleptPeriod'});
+  if(/Clock$/.test(id))readClock(id.slice(0,-5),value,cm);
   if(['ml','pL','pR'].includes(id)){S.sheet[id]=typedMl(value,S.sheet.vu);S.sheet[id+'Text']=value;}
   if(['manualDate','manualClock','manualPeriod','manualEndClock','manualEndPeriod'].includes(id))S.sheet.timeEdited=true;
   if(id==='manualDate')S.sheet.dayEdited=true;
   syncRange(id);
-  document.querySelectorAll('[data-act="clock-period"]').forEach(button=>{const [prefix,period]=button.dataset.arg.split(':');button.setAttribute('aria-pressed',String(S.sheet[CLOCK_KEYS[prefix][2]]===period));});
+  document.querySelectorAll('[data-act="clock-period"]').forEach(button=>{const [prefix,period]=button.dataset.arg.split(':');const k=CLOCK_KEYS[prefix];if(k)button.setAttribute('aria-pressed',String(S.sheet[k[2]]===period));});
   if(/^care(Start|End)(Date|Clock|Period)$/.test(id))updateCareClock(id);
   if(id==='temperature')S.sheet.c=validNumber(value)?(S.sheet.tu==='F'?f2c(+value):+value):null;if(S.sheet.kind==='care'){const button=$('[data-act=care-confirm]');if(button)button.disabled=S.careLoading||!S.sheet.careStart||!S.sheet.careEnd;}
   // Saving a timer's start does not save the form's note or pump amounts.
@@ -3338,11 +3470,22 @@ document.addEventListener('focusin',ev=>{if(S.sheet&&ev.target.matches?.('[data-
 document.addEventListener('keydown', ev => {
   if(!S.sheet&&ev.target?.getAttribute('role')==='button'&&ev.target.dataset?.act&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();act(ev.target.dataset.act,ev.target.dataset.arg);return;}
   if(S.confirmStop){if(ev.key==='Escape'){ev.preventDefault();act('stop-keep');}else if(ev.key==='Tab')trapTab(ev,'.overlay .confirm button:not([disabled])');return;}
+  if(S.confirmDelete){if(ev.key==='Escape'){ev.preventDefault();act('delete-confirm-keep');}else if(ev.key==='Tab')trapTab(ev,'.overlay .confirm button:not([disabled])');return;}
   if (!S.sheet) return;
   if (ev.key === 'Escape') { act('cancel'); return; }
   if (ev.key !== 'Tab') return;  // keep Tab inside the open sheet
   trapTab(ev,'[data-sheet] button:not([disabled]), [data-sheet] input:not([disabled]), [data-sheet] select:not([disabled]), [data-sheet] textarea:not([disabled]), [data-sheet] summary, [data-sheet] a[href]');
 });
+// Graceful fallback for broken portrait or photo URLs without removing alt-bearing photo img nodes.
+document.addEventListener('error',ev=>{
+  const img=ev.target;if(!img||img.tagName!=='IMG')return;
+  if(img.matches('.home-portrait,.mini-portrait')){
+    const cls=img.classList.contains('mini-portrait')?'settings-bunny':'';
+    img.insertAdjacentHTML('afterend',LittleDaysBunny.svg(cls));img.remove();LittleDaysBunny.scan();
+  }else if(img.matches('.pbig img,.pth img')){
+    img.closest('.pbig,.pth')?.classList.add('is-broken');
+  }
+},true);
 window.addEventListener('beforeunload',ev=>{if((S.sheet&&hasDraft(S.sheet))||Object.values(S.drafts).some(Boolean)){ev.preventDefault();ev.returnValue='';}});
 window.addEventListener('resize',drawCharts);
 let refreshingDay=false;

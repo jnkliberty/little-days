@@ -82,7 +82,7 @@ window.LittleDaysAlertsUI = (() => {
     newHeading: ['New reminder', 'Nuevo recordatorio'],
     editHeading: ['Edit reminder', 'Editar recordatorio'],
     noUpcoming: ['No upcoming reminders.', 'No hay próximos recordatorios.'],
-    statusOn: ['On', 'Activo'],
+    statusOn: ['On', 'Activado'],
     statusOff: ['Off', 'Desactivado'],
     editShort: ['Edit', 'Editar'],
     turnOffShort: ['Turn off', 'Desactivar'],
@@ -384,11 +384,11 @@ window.LittleDaysAlertsUI = (() => {
     }
     const status = selected
       ? `<p class="al-status">${glyph('check')}<span>${esc(L(lang, 'onStatus'))}</span></p>
-         <div class="al-actions"><button type="button" class="al-secondary" data-act="alerts-off"${dis}>${esc(L(lang, 'turnOff'))}</button></div>`
+         <div class="al-actions"><button type="button" class="back" data-act="alerts-off"${dis}>${esc(L(lang, 'turnOff'))}</button></div>`
       : `<p class="al-status">${glyph('warn')}<span>${esc(L(lang, 'otherPhoneStatus'))}</span></p>
          <p class="al-copy">${esc(L(lang, 'otherPhoneCopy'))}</p>
          <div class="al-actions"><button type="button" class="btn-primary" data-act="alerts-on"${dis}>${esc(L(lang, 'turnOn'))}</button>
-         ${on ? `<button type="button" class="al-secondary" data-act="alerts-off"${dis}>${esc(L(lang, 'turnOff'))}</button>` : ''}</div>`;
+         ${on ? `<button type="button" class="back" data-act="alerts-off"${dis}>${esc(L(lang, 'turnOff'))}</button>` : ''}</div>`;
     return `${authWarn}${errBox}${status}${switchRowsHTML(ctx)}`;
   }
 
@@ -404,7 +404,7 @@ window.LittleDaysAlertsUI = (() => {
     const bad = !validMedNext(str);
     return `<div class="form-field${bad ? ' bad' : ''}" data-med-next-wrap>
       <label class="fl" for="f-${id}">${esc(L(lang, 'medNextLabel'))}</label>
-      <input class="field" id="f-${id}" data-fid="${id}" type="number" inputmode="decimal" min="0.1" max="168" step="any" value="${esc(str)}">
+      <input class="field" id="f-${id}" data-fid="${id}" type="number" inputmode="decimal" enterkeyhint="done" min="0.1" max="168" step="any" value="${esc(str)}">
       <p class="al-field-hint">${esc(L(lang, 'medNextHint'))}</p>
       <p class="al-field-err" role="alert" data-med-next-err${bad ? '' : ' hidden'}>${glyph('warn')}<span>${esc(L(lang, 'medNextErr'))}</span></p>
     </div>`;

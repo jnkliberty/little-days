@@ -427,13 +427,16 @@ def audit_pick_missing(page, state):
 def audit_rhythm(page, state):
     svg = page.locator('.plot[data-chart="rhythm"] svg')
     got = svg.evaluate("""svg=>{
-      const w=+svg.getAttribute('width'), plot=w-52, rows=[...svg.querySelectorAll('text[x="0"]')].map(t=>t.textContent);
+      const w=+svg.getAttribute('width'), L=58, R=6, plot=w-L-R, labelEls=[...svg.querySelectorAll('text[x="0"]')], rows=labelEls.map(t=>t.textContent);
+      const maxLabelRight=Math.max(...labelEls.map(t=>t.getBBox().x+t.getBBox().width));
       const night=svg.querySelector('rect'), nightBox=night.getBBox();
-      const circles=svg.querySelectorAll('circle').length, diamonds=[...svg.querySelectorAll('path')].filter(p=>/l6 6-6 6-6-6Z/.test(p.getAttribute('d'))).length;
+      const circles=svg.querySelectorAll('circle').length, diamondEls=[...svg.querySelectorAll('path')].filter(p=>/l6 6-6 6-6-6Z/.test(p.getAttribute('d')));
+      const minDiamondLeft=diamondEls.length?Math.min(...diamondEls.map(p=>p.getBBox().x)):Infinity;
       const sleeps=[...svg.querySelectorAll('rect[height="10"]')].map(r=>r.getBBox().width);
-      return {rows, nightStart:(nightBox.x-52)/plot, nightEnd:(nightBox.x+nightBox.width-w)/plot, circles, diamonds, sleeps};
+      return {rows, maxLabelRight, minDiamondLeft, nightStart:(nightBox.x-L)/plot, nightEnd:(nightBox.x+nightBox.width-(w-R))/plot, circles, diamonds:diamondEls.length, sleeps};
     }""")
     check(f'R1 the night band is the right half of the 7 AM to 7 AM row: {got["nightStart"]}', abs(got['nightStart'] - .5) < .01 and abs(got['nightEnd']) < .01, got)
+    check(f'R1 7 AM diamonds clear the day labels ({got["minDiamondLeft"]} > {got["maxLabelRight"]})', got['minDiamondLeft'] > got['maxLabelRight'], got)
     check('R1 the rows run from Nov 10 to Today and each draws its feeds and its sleep', got['rows'][0] == 'Nov 11' and got['rows'][-1] == 'Today' and got['circles'] == 8 and got['diamonds'] == 8 and len(got['sleeps']) >= 8, got)
     check('R1 every sleep bar is at least 2 px wide', min(got['sleeps']) >= 1.99, got['sleeps'])
     link = page.locator('.rhythm-link, .charts-page .t-plain [data-act="tab"][data-arg="log"]')

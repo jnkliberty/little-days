@@ -2,9 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f0f0f2">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Little Days">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/tab-icon.svg?v=face-a-v1" type="image/svg+xml">
@@ -20,6 +22,7 @@
     <div id="shell-status" role="status" aria-live="polite"></div>
     <div id="stage" class="stage"></div>
   </main>
+  <div id="exit-layer" aria-hidden="true" inert></div>
   <script src="./transport.js"></script>
   <script src="./trends.js"></script>
   <script src="./care-math.js"></script>

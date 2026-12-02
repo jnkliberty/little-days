@@ -70,7 +70,8 @@ globalThis.LittleDaysReportsUI = (() => {
     napsPerDay: ['Naps a day', 'Siestas al día'],
     longestSleep: ['Longest sleep', 'Sueño más largo'],
     sleepPerDay: ['Sleep per day', 'Sueño por día'],
-    sleepLoggedNote: [(naps, days) => `${naps} naps across ${days} logged days.`, (naps, days) => `${naps} siestas en ${days} días con registros.`],
+    sleepLoggedNote: [(naps, days) => `${naps} ${naps === 1 ? 'nap' : 'naps'} across ${days} logged ${days === 1 ? 'day' : 'days'}.`, (naps, days) => `${naps} ${naps === 1 ? 'siesta' : 'siestas'} en ${days} ${days === 1 ? 'día' : 'días'} con registros.`],
+    napWord: ['nap', 'siesta'],
     bedAndWake: ['Bedtime and wake time', 'Hora de dormir y despertar'],
     bedSummary: [(b, w) => `Bedtime about ${b} · Wake about ${w}`, (b, w) => `Dormir cerca de ${b} · Despertar ${w}`],
     colDay: ['Day', 'Día'],
@@ -94,7 +95,7 @@ globalThis.LittleDaysReportsUI = (() => {
     leftSide: ['Left', 'Izquierdo'],
     rightSide: ['Right', 'Derecho'],
     feedsPerDay: ['Feeds per day', 'Tomas por día'],
-    feedsLoggedNote: [(total, days, parts) => `${total} feeds across ${days} days (${parts}).`, (total, days, parts) => `${total} tomas en ${days} días (${parts}).`],
+    feedsLoggedNote: [(total, days, parts) => `${total} ${total === 1 ? 'feed' : 'feeds'} across ${days} ${days === 1 ? 'day' : 'days'} (${parts}).`, (total, days, parts) => `${total} ${total === 1 ? 'toma' : 'tomas'} en ${days} ${days === 1 ? 'día' : 'días'} (${parts}).`],
     feedGaps: ['Feed gaps', 'Intervalos entre tomas'],
     gapNeeds2: ['Usual gap shows once 2 or more feeds are logged.', 'El intervalo usual aparece con 2 o más tomas registradas.'],
     oneFeedNote: [d => `1 feed logged in this period (${d}).`, d => `1 toma registrada en este periodo (${d}).`],
@@ -451,9 +452,21 @@ globalThis.LittleDaysReportsUI = (() => {
     return sheetWrap(tr('weeklyTitle'), summary + weeklyOverviewCard(rep) + growthCard + guideCard(rep.guide));
   }
 
-  const wideReportsMQ = globalThis.matchMedia?.('(min-width: 960px)');
-  wideReportsMQ?.addEventListener?.('change', () => { if (R.kind) render(); });
-  const reportPlotWidth = () => (wideReportsMQ ? (wideReportsMQ.matches ? 640 : 326) : (globalThis.innerWidth >= 960 ? 640 : 326));
+  let lastPlotWidth = 0;
+  function reportPlotWidth() {
+    const measured = typeof document !== 'undefined' ? Math.floor(document.querySelector('.rp-sheet .plot')?.clientWidth || 0) : 0;
+    if (measured >= 200) { lastPlotWidth = measured; return measured; }
+    const vw = typeof globalThis.innerWidth === 'number' && globalThis.innerWidth > 0 ? globalThis.innerWidth : 390;
+    const maxW = vw >= 960 ? 720 : 480;
+    const w = Math.max(256, Math.min(vw, maxW) - 64);
+    lastPlotWidth = w;
+    return w;
+  }
+  globalThis.addEventListener?.('resize', () => {
+    if (!R.kind) return;
+    const next = reportPlotWidth();
+    if (next !== lastPlotWidth) { lastPlotWidth = next; render(); }
+  });
 
   /* ---------- Report 2: Sleep ---------- */
   function sleepPlot(rep) {
@@ -627,7 +640,7 @@ globalThis.LittleDaysReportsUI = (() => {
     }
     if (d.sleepMin != null) {
       lines.push(`<div><b>${esc(tr('sleepLabel'))}:</b> ${esc(fmtDur(d.sleepMin))}</div>`);
-      lines.push(`<div class="rp-day-sub">${esc(`${fmtDur(d.nightMin)} ${tr('colNight').toLowerCase()} · ${d.naps || 0}${NB}${tr('colNaps').toLowerCase()}`)}</div>`);
+      lines.push(`<div class="rp-day-sub">${esc(`${fmtDur(d.nightMin)} ${tr('colNight').toLowerCase()} · ${d.naps || 0}${NB}${(d.naps || 0) === 1 ? tr('napWord') : tr('colNaps').toLowerCase()}`)}</div>`);
     }
     return lines.length ? lines.join('') : `<div class="rp-day-sub">${esc(tr('noRecordsDay'))}</div>`;
   }

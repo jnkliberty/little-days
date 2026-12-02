@@ -5,7 +5,7 @@
 const LittleDaysBunny = (() => {
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
   const EASE = 'cubic-bezier(0.23, 1, 0.32, 1)';
-  let timer = null;
+  let timer = null, pendingReactUntil = 0;
 
   // One drawing for every place the bunny lives. Ears and eyes are separate groups so they can move on their own.
   const svg = cls => `<svg class="bunny ${cls}" data-idle viewBox="0 0 80 80" aria-hidden="true" focusable="false"><g class="bunny-breathe" fill="#FFF8E9" stroke="#7966AF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><g class="bunny-ear bunny-ear-l"><path d="M23 43C12 30 13 8 21 6c8-2 12 18 13 30"/><path fill="#ABA0E7" stroke="none" d="M24 33C19 22 18 13 21 12c4 0 7 13 8 21"/></g><g class="bunny-ear bunny-ear-r"><path d="M46 36C48 16 56 4 62 9c7 6-1 26-9 35"/><path fill="#ABA0E7" stroke="none" d="M51 33c3-12 8-21 10-19 2 3-3 15-6 21"/></g><path d="M17 47c0-13 10-19 23-19s24 7 24 20c0 14-10 22-24 22S17 61 17 47Z"/><g class="bunny-eyes" fill="#2F2E33" stroke="none"><ellipse cx="30" cy="47" rx="2.6" ry="3"/><ellipse cx="50" cy="47" rx="2.6" ry="3"/></g><path fill="#2F2E33" stroke="none" d="M36 54q4-3 8 0l-4 4Z"/></g></svg>`;
@@ -31,8 +31,11 @@ const LittleDaysBunny = (() => {
 
   // A record saved: the bunny on screen hops once and wiggles (a happy turn each way). Under 300 ms.
   function react() {
+    if (!allowed()) { pendingReactUntil = 0; return; }
     const bunny = live()[0];
-    if (bunny && !bunny.getAnimations().some(a => a.id === 'bunny-react' && a.playState === 'running')) play(bunny, [{transform: 'translateY(0) rotate(0deg)'}, {transform: 'translateY(-6px) rotate(-7deg)'}, {transform: 'translateY(-2px) rotate(6deg)'}, {transform: 'translateY(0) rotate(0deg)'}], {duration: 280}, 'bunny-react');
+    if (!bunny) { pendingReactUntil = performance.now() + 500; return; }
+    pendingReactUntil = 0;
+    if (!bunny.getAnimations().some(a => a.id === 'bunny-react' && a.playState === 'running')) play(bunny, [{transform: 'translateY(0) rotate(0deg)'}, {transform: 'translateY(-6px) rotate(-7deg)'}, {transform: 'translateY(-2px) rotate(6deg)'}, {transform: 'translateY(0) rotate(0deg)'}], {duration: 280}, 'bunny-react');
   }
 
   // The person taps the header bunny: one hop and a wiggle of both ears. Same rules as the other moves: transform only, under 300 ms, nothing under reduced motion.
@@ -48,17 +51,26 @@ const LittleDaysBunny = (() => {
   // One timer for the whole page, so a redraw does not reset the wait. It runs only while a bunny can be seen.
   function sync() {
     // A hop or a twitch under way stops when motion is no longer allowed.
-    if (!allowed()) document.getAnimations().filter(a => a.id === 'bunny-react' || a.id === 'bunny-twitch' || a.id === 'bunny-tap').forEach(a => a.cancel());
+    if (!allowed()) { pendingReactUntil = 0; document.getAnimations().filter(a => a.id === 'bunny-react' || a.id === 'bunny-twitch' || a.id === 'bunny-tap').forEach(a => a.cancel()); }
     const run = allowed() && live().length > 0;
     if (run && timer === null) timer = setTimeout(function again() { twitch(); timer = setTimeout(again, 5000 + Math.random() * 5000); }, 3000 + Math.random() * 3000);
     if (!run && timer !== null) { clearTimeout(timer); timer = null; }
   }
 
-  const observer = new IntersectionObserver(entries => { entries.forEach(entry => entry.target.classList.toggle('is-visible', entry.isIntersecting && entry.target.isConnected)); sync(); });
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => entry.target.classList.toggle('is-visible', entry.isIntersecting && entry.target.isConnected));
+    sync();
+    if (pendingReactUntil && performance.now() <= pendingReactUntil && live().length) react();
+    else if (pendingReactUntil && performance.now() > pendingReactUntil) pendingReactUntil = 0;
+  });
   // Call after each redraw: new bunnies start watching, bunnies that left the page stop.
   function scan(root = document) { root.querySelectorAll('.bunny[data-idle]').forEach(el => observer.observe(el)); sync(); }
-  // Call before each redraw: the old bunnies are about to be replaced.
-  function release() { observer.disconnect(); sync(); }
+  // Call before each redraw: the old bunnies are about to be replaced. Carry over a hop that just started before this redraw.
+  function release() {
+    if (allowed() && live().some(b => b.getAnimations().some(a => a.id === 'bunny-react' && a.playState === 'running' && (a.currentTime || 0) < 80))) pendingReactUntil = performance.now() + 500;
+    observer.disconnect();
+    sync();
+  }
 
   reduced.addEventListener('change', sync);
   document.addEventListener('click', event => { const button = event.target.closest?.('.bunny-btn'); if (button) tap(button); });

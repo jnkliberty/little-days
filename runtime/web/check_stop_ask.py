@@ -70,14 +70,14 @@ def flow_question_in_sheet(browser, base):
 
 
 def flow_question_still_works(browser, base):
-    """Regression guard: the question on the Home bar still opens, Keep sleeping closes it, Stop sleep stops."""
+    """Regression guard: Stop inside the Home running card opens the question, Keep sleeping closes it, Stop sleep stops."""
     page = page_with(browser, base)
     stops = watch_stops(page)
-    tap(page, page.locator('.dock [data-act="stop-sleep"]'))
-    check('a tap on the Home Stop bar opens the question', page.evaluate(PROBE)['reach'])
+    tap(page, page.locator('.run-card [data-act="stop-sleep"]'))
+    check('a tap on the Home running card Stop opens the question', page.evaluate(PROBE)['reach'])
     tap(page, page.locator('.confirm [data-act="stop-keep"]'))
     check('Keep sleeping closes it and the sleep runs on', clean(page.evaluate(PROBE)) and page.evaluate('!!S.sleepRun'))
-    tap(page, page.locator('.dock [data-act="stop-sleep"]'))
+    tap(page, page.locator('.run-card [data-act="stop-sleep"]'))
     tap(page, page.locator('.confirm [data-act="stop-go"]'))
     page.wait_for_timeout(300)
     check(f'Stop sleep sends the stop request once ({len(stops)})', len(stops) == 1)
