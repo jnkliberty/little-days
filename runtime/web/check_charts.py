@@ -518,6 +518,52 @@ def audit_growth(page, state):
     page.locator('.plot[data-chart="growth"]').scroll_into_view_if_needed()
     page.screenshot(path=str(EVIDENCE / 'growth-390.png'))
 
+    # Newborn sub-week measurements: day 0 is Birth, days 1-6 show days, day 7+ shows weeks.
+    page.evaluate('''()=>{
+      S.child.birthDate='2026-11-12';
+      S.growthEntries=[
+        {id:'nb0',type:'growth',date:'2026-11-12',kg:3.1},
+        {id:'nb1',type:'growth',date:'2026-11-13',kg:3.0},
+        {id:'nb6',type:'growth',date:'2026-11-18',kg:3.4},
+      ];
+      S.lang='en';
+      render();
+    }''')
+    readout_en = card_of(page, 'growth').locator('.readout').inner_text()
+    rows_en = [[c.replace('\u00a0', ' ') for c in table_cells(page, 'growth', i)] for i in range(3)]
+    aria_en = page.locator('.plot[data-chart="growth"] svg').get_attribute('aria-label')
+    check('GR5 EN newborn readout and table show days for days 1 to 6 instead of Birth',
+          readout_en == 'Latest 3.4 kg at 6 days' and rows_en == [['Birth', '3.1 kg'], ['1 day', '3.0 kg'], ['6 days', '3.4 kg']] and aria_en == 'Weight from birth to 6 days',
+          (readout_en, rows_en, aria_en))
+    page.evaluate("()=>{S.lang='es';render()}")
+    readout_es = card_of(page, 'growth').locator('.readout').inner_text()
+    rows_es = [[c.replace('\u00a0', ' ') for c in table_cells(page, 'growth', i)] for i in range(3)]
+    aria_es = page.locator('.plot[data-chart="growth"] svg').get_attribute('aria-label')
+    check('GR5 ES newborn readout and table show days for days 1 to 6 instead of Nacimiento',
+          readout_es == 'Último 3.4 kg con 6 días' and rows_es == [['Nacimiento', '3.1 kg'], ['1 día', '3.0 kg'], ['6 días', '3.4 kg']] and aria_es == 'Peso desde el nacimiento hasta los 6 días',
+          (readout_es, rows_es, aria_es))
+    for label, lang, entries, want_readout, want_rows, want_aria in [
+        ('birth-only EN', 'en', [{'id': 'b0', 'type': 'growth', 'date': '2026-11-12', 'kg': 3.1}],
+         'Latest 3.1 kg at birth', [['Birth', '3.1 kg']], 'Weight at birth'),
+        ('birth-only ES', 'es', [{'id': 'b0', 'type': 'growth', 'date': '2026-11-12', 'kg': 3.1}],
+         'Último 3.1 kg al nacer', [['Nacimiento', '3.1 kg']], 'Peso al nacer'),
+        ('1-day EN', 'en', [{'id': 'b0', 'type': 'growth', 'date': '2026-11-12', 'kg': 3.1}, {'id': 'b1', 'type': 'growth', 'date': '2026-11-13', 'kg': 3.0}],
+         'Latest 3.0 kg at 1 day', [['Birth', '3.1 kg'], ['1 day', '3.0 kg']], 'Weight from birth to 1 day'),
+        ('1-day ES', 'es', [{'id': 'b0', 'type': 'growth', 'date': '2026-11-12', 'kg': 3.1}, {'id': 'b1', 'type': 'growth', 'date': '2026-11-13', 'kg': 3.0}],
+         'Último 3.0 kg con 1 día', [['Nacimiento', '3.1 kg'], ['1 día', '3.0 kg']], 'Peso desde el nacimiento hasta 1 día'),
+        ('1-week EN', 'en', [{'id': 'b0', 'type': 'growth', 'date': '2026-11-12', 'kg': 3.1}, {'id': 'b7', 'type': 'growth', 'date': '2026-11-19', 'kg': 3.5}],
+         'Latest 3.5 kg at 1 week', [['Birth', '3.1 kg'], ['1 week', '3.5 kg']], 'Weight from birth to 1 week'),
+        ('1-week ES', 'es', [{'id': 'b0', 'type': 'growth', 'date': '2026-11-12', 'kg': 3.1}, {'id': 'b7', 'type': 'growth', 'date': '2026-11-19', 'kg': 3.5}],
+         'Último 3.5 kg con 1 semana', [['Nacimiento', '3.1 kg'], ['1 semana', '3.5 kg']], 'Peso desde el nacimiento hasta 1 semana'),
+    ]:
+        page.evaluate("([l,e])=>{S.lang=l;S.growthEntries=e;render()}", [lang, entries])
+        got_readout = card_of(page, 'growth').locator('.readout').inner_text()
+        got_rows = [[c.replace('\u00a0', ' ') for c in table_cells(page, 'growth', i)] for i in range(len(entries))]
+        got_aria = page.locator('.plot[data-chart="growth"] svg').get_attribute('aria-label')
+        check(f'GR5 {label}', got_readout == want_readout and got_rows == want_rows and got_aria == want_aria,
+              (got_readout, got_rows, got_aria))
+    page.evaluate("()=>{S.lang='en';render()}")
+
 
 def audit_delayed_growth(page):
     page.evaluate('''() => {

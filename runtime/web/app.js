@@ -58,10 +58,14 @@ const W = {
   normalUnit_wet: ['wet diapers a day', 'pañales mojados al día'], normalUnit_dirty: ['dirty diapers a day', 'pañales sucios al día'],
   chartFeedsDay: ['Feeds per day', 'Tomas por día'], chartSleepDay: ['Sleep per day', 'Sueño por día'], chartWetDay: ['Wet per day', 'Pipí por día'], chartDirtyDay: ['Dirty per day', 'Popó por día'],
   chartMeasure: ['Measure', 'Medida'], headSize: ['Head size', 'Cabeza'], chartAge: ['Age', 'Edad'], chartBirth: ['Birth', 'Nacimiento'],
+  chartDays: [n => `${n} ${n===1?'day':'days'}`, n => `${n} ${n===1?'día':'días'}`],
   chartWeeks: [n => `${n} ${n===1?'week':'weeks'}`, n => `${n} ${n===1?'semana':'semanas'}`],
-  chartLatest: [(v,w) => w<1?`Latest <b>${v}</b> at birth`:`Latest <b>${v}</b> at ${w} ${w===1?'week':'weeks'}`, (v,w) => w<1?`Último <b>${v}</b> al nacer`:`Último <b>${v}</b> con ${w} ${w===1?'semana':'semanas'}`],
+  chartLatest: [(v,age) => age?`Latest <b>${v}</b> at ${age}`:`Latest <b>${v}</b> at birth`, (v,age) => age?`Último <b>${v}</b> con ${age}`:`Último <b>${v}</b> al nacer`],
   chartKg: ['Kilograms', 'Kilogramos'], chartLb: ['Pounds', 'Libras'], chartCm: ['Centimeters', 'Centímetros'], chartIn: ['Inches', 'Pulgadas'],
-  chartGrowthReading: [(what,w) => `${what} from birth to ${Math.floor(w)} weeks`, (what,w) => `${what} desde el nacimiento hasta las ${Math.floor(w)} semanas`],
+  chartGrowthReading: [
+    (what,d) => { const w=Math.floor(d/7); return d<1?`${what} at birth`:`${what} from birth to ${d<7?`${d} ${d===1?'day':'days'}`:`${w} ${w===1?'week':'weeks'}`}`; },
+    (what,d) => { const w=Math.floor(d/7); return d<1?`${what} al nacer`:`${what} desde el nacimiento hasta ${d<7?(d===1?'1 día':`los ${d} días`):(w===1?'1 semana':`las ${w} semanas`)}`; },
+  ],
   loggedBy: ['Logged by', 'Registrado por'],
   chooseLoggedBy: ['Choose who logged this.', 'Elija quién registró esto.'],
   photoLoggedBy: ['A note with a photo is logged by you.', 'Una nota con foto queda registrada a su nombre.'],
@@ -1678,12 +1682,12 @@ const GROWTH_MEASURES=[
   {key:'head',id:'head',resource:'head-circumference',label:'headSize',lo:32,hi:44,ticks:[34,38,42],step:4},
 ];
 const growthShown = measure => resourceAllowed(measure.resource)&&!S.growthUnavailable.includes(measure.resource);
-const growthWeek = (date,birth) => Math.max(0,(date-birth)/(7*86400000));
+const growthDays = (date,birth) => Math.max(0,Math.round((date-birth)/86400000));
 function growthPoints(measure) {
   const us=unitsOf()==='us', factor=us?(measure.key==='kg'?1/(OZ_KG*16):1/2.54):1;
   const dated=S.growthEntries.filter(e=>e.type==='growth'&&Number.isFinite(e[measure.key])&&e[measure.key]>0&&Number.isFinite(isoDay(e.date))).map(e=>({date:Date.parse(`${e.date}T12:00:00Z`),entry:e})).sort((a,b)=>a.date-b.date);
   const birth=Date.parse(`${S.child?.birthDate}T12:00:00Z`), from=Number.isFinite(birth)?birth:dated[0]?.date;
-  return dated.map(({date,entry})=>({week:growthWeek(date,from),value:entry[measure.key]*factor,entry}));
+  return dated.map(({date,entry})=>{const days=growthDays(date,from);return {days,week:days/7,value:entry[measure.key]*factor,entry};});
 }
 // The age axis ends at 8 weeks, or at the next even week after the last record. The value axis grows by whole steps.
 function growthAxis(measure,points) {
@@ -1699,7 +1703,7 @@ function growthAxis(measure,points) {
   return {lo,hi,weeks,ticks};
 }
 const growthValue = (measure,entry) => measure.key==='kg'?(unitsOf()==='us'?fmtWt(entry.kg):`${entry.kg.toFixed(1)} kg`):fmtLen(entry[measure.key]);
-const growthAge = week => week<1?t('chartBirth'):t('chartWeeks',Math.floor(week));
+const growthAge = days => days<1?t('chartBirth'):days<7?t('chartDays',days):t('chartWeeks',Math.floor(days/7));
 function growthCard() {
   const title=t('growth'), measures=GROWTH_MEASURES.filter(growthShown);
   if(!measures.length)return '';
@@ -1712,15 +1716,16 @@ function growthCard() {
   const unknown=S.growthEntries.some(e=>e[picked.key]===null)?`<p class="sub">${S.lang==='es'?'Se omitieron medidas cuya unidad no se pudo verificar.':'Measurements with unverified units are excluded.'}</p>`:'';
   const head=`<section class="card t-plain"><div class="chart-head">${iconBlock('sprout')}<h2>${title}</h2></div><div class="chips growth-chips" role="group" aria-label="${t('chartMeasure')}">${chips}</div>`;
   if(!points.length)return `${head}<p class="sub" role="status">${t('chartNoneYet')}</p></section>`;
-  const rows=points.map(p=>[growthAge(p.week),growthValue(picked,p.entry)]);
+  const rows=points.map(p=>[growthAge(p.days),growthValue(picked,p.entry)]);
+  const latestAge=last.days<1?'':growthAge(last.days);
   return `${head}
-  <p class="readout" aria-live="polite">${t('chartLatest',growthValue(picked,last.entry),Math.floor(last.week))}</p>${chartPlot('growth')}<p class="sub">${t(picked.key==='kg'?(unitsOf()==='us'?'chartLb':'chartKg'):(unitsOf()==='us'?'chartIn':'chartCm'))}</p>${unknown}${chartDetails('growth',[t('chartAge'),t(picked.label)],rows,`${title}: ${t(picked.label)}`)}</section>`;
+  <p class="readout" aria-live="polite">${t('chartLatest',growthValue(picked,last.entry),latestAge)}</p>${chartPlot('growth')}<p class="sub">${t(picked.key==='kg'?(unitsOf()==='us'?'chartLb':'chartKg'):(unitsOf()==='us'?'chartIn':'chartCm'))}</p>${unknown}${chartDetails('growth',[t('chartAge'),t(picked.label)],rows,`${title}: ${t(picked.label)}`)}</section>`;
 }
 function growthPlot(w) {
   const picked=GROWTH_MEASURES.filter(growthShown).find(measure=>measure.id===S.growthMeasure&&growthPoints(measure).length)||GROWTH_MEASURES.filter(growthShown).find(measure=>growthPoints(measure).length);
   if(!picked)return '';
   const points=growthPoints(picked), axis=growthAxis(picked,points);
-  return LittleDaysCharts.growth(w,{...axis,points},{name:esc(babyName()),birth:t('chartBirth'),mid:t('chartWeeks',axis.weeks/2),end:t('chartWeeks',axis.weeks)},esc(t('chartGrowthReading',t(picked.label),points.at(-1).week)));
+  return LittleDaysCharts.growth(w,{...axis,points},{name:esc(babyName()),birth:t('chartBirth'),mid:t('chartWeeks',axis.weeks/2),end:t('chartWeeks',axis.weeks)},esc(t('chartGrowthReading',t(picked.label),points.at(-1).days)));
 }
 
 /* The plots are drawn after the page is in place, because their width is the width of the card. */
