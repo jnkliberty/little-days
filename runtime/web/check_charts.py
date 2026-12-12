@@ -206,7 +206,8 @@ def audit_glance(page, state):
         check(f'G2 {lang} the usual gap line is the one marked R2', page.locator('[data-chart="glance"] [data-r="R2"]').count() == 1
               and page.locator('[data-chart="glance"] [data-r="R2"]').inner_text().replace(' ', ' ') == gap)
         period = page.locator('[data-chart="glance"] > .sub').inner_text()
-        check(f'G3 {lang} the period line names 7 full days', period == ('Daily averages for the last 7 full days' if lang == 'en' else 'Promedios diarios de los últimos 7 días completos'), period)
+        check(f'G3 {lang} the period names the full days and their start time',
+              period == ('Daily averages for the last 7 full days, 7 AM to 7 AM' if lang == 'en' else 'Promedios diarios de los últimos 7 días completos, de 7 a. m. a 7 a. m.'), period)
     page.evaluate("()=>{S.lang='en';S.entries=S.entries.filter(e=>e.type!=='bottle');render()}")
     page.evaluate("()=>{S.lang='en';S.entries.push({id:'one-long',type:'sleep',t:-4*1440+30,dur:700});render()}")
     longest = page.locator('[data-chart="glance"] li').nth(1).locator('.sub').inner_text().replace('\u00a0', ' ')
@@ -749,7 +750,7 @@ def audit_newborn_range(page, state):
     summary = page.evaluate('LittleDaysTrends.summarize(...chartArguments())')
     expected = [str(TODAY+timedelta(days=i)) for i in [-2, -1]]
     check('F1 glance windows contain only the two full newborn days', [d['date'] for d in summary['days']] == expected, summary['days'])
-    check('F1 the period line says two full days', page.locator('[data-chart="glance"] > .sub').inner_text() == 'Daily averages for the last 2 full days')
+    check('F1 the period line says two full days', page.locator('[data-chart="glance"] > .sub').inner_text() == 'Daily averages for the last 2 full days, 7 AM to 7 AM')
     check('F1 there are no empty rows before birth', all('No records' not in t for t in page.locator('.plot[data-chart="rhythm"] text').all_text_contents()))
     early = {'id': 'newborn-early', 'type': 'bottle', 't': -2880+180, 'ml': 30}
     page.evaluate('entry=>{S.entries.push(entry);render()}', early)
@@ -864,7 +865,7 @@ def card_of_h2(page, title):
 def audit_words(page, state):
     for lang in ['en', 'es']:
         result = page.evaluate("""lang=>{S.lang=lang;return {period:t('chartPeriod',1),feed:t('chartFeedTip',1,1,0),wet:t('chartWetTip',1),dirty:t('chartDirtyTip',1)}}""", lang)
-        check(f'R1 C7 {lang} singular day', result['period'] == ('Daily average for the last full day' if lang == 'en' else 'Promedio diario del último día completo'), result)
+        check(f'R1 C7 {lang} singular day', result['period'] == ('Daily average for the last full day, 7 AM to 7 AM' if lang == 'en' else 'Promedio diario del último día completo, de 7 a. m. a 7 a. m.'), result)
         check(f'R1 C7 {lang} singular feed', result['feed'].startswith('1 feed.' if lang == 'en' else '1 toma.'), result)
         check(f'R1 C7 {lang} singular diaper', result['wet'] == ('1 wet diaper' if lang == 'en' else '1 pañal con pipí') and result['dirty'] == ('1 dirty diaper' if lang == 'en' else '1 pañal con popó'), result)
 

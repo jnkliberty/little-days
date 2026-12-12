@@ -329,9 +329,10 @@ def audit_sleep_dock(browser, base, engine, width, height, inset, lang):
         assert skipped.value.ok
         question.wait_for(state='detached')
         page.locator('.scroll').evaluate('e => e.scrollTop = 0')
+        latest = page.locator('.card:has(> [data-act="tab"][data-arg="log"])').bounding_box()
         card = page.locator('.insight').bounding_box()
-        check(f'{engine} {lang} {width}: after Skip the insight takes the question place '
-              f'(gap {card["y"]-crying_bottom:.0f})', abs(card['y'] - crying_bottom - 16) <= 1)
+        check(f'{engine} {lang} {width}: after Skip, Latest takes the question’s place before the insight',
+              abs(latest['y'] - crying_bottom - 16) <= 1 and latest['y'] + latest['height'] <= card['y'])
         controls = page.locator('.fact-content [data-act="fact-log"], .fact-navigation button')
         boxes = controls.evaluate_all('els => els.map(e => {const r=e.getBoundingClientRect(); return [r.bottom,r.height]})')
         check(f'{engine} {lang} {width}: all three insight buttons keep 48 px ({boxes})',
@@ -341,24 +342,25 @@ def audit_sleep_dock(browser, base, engine, width, height, inset, lang):
         check(f'{engine} {lang} {width}: the longer sleep verdict keeps the card height',
               page.locator('.insight').bounding_box()['height'] == card_h)
         if lang == 'en' and width == 440:
-            # Owner decision (2026-12-02): Stop sleep lives inside .run-card, so even WITH sleep running on 440 x 956 PWA,
-            # the full standard-height (264 px) insight card clears the bottom tab bar cleanly, and without a running timer
-            # even a 2-line wrapped verdict clears the tab bar cleanly.
-            with_run = page.evaluate("""() => {
-                const orig = factPool;
-                const oneLine = orig().map(f => f.id.startsWith('trend:sleep:baseline') ? {...f, headline:'About usual'} : f);
-                factPool = () => oneLine; render();
-                const c1 = document.querySelector('.insight').getBoundingClientRect();
-                const bar1 = document.querySelector('.tabbar').getBoundingClientRect();
-                factPool = orig;
-                const prev = S.sleepRun; S.sleepRun = null; render();
-                const c2 = document.querySelector('.insight').getBoundingClientRect();
-                const bar2 = document.querySelector('.tabbar').getBoundingClientRect();
-                S.sleepRun = prev; render();
-                return {runGap: Math.round(bar1.top - c1.bottom), runCardH: Math.round(c1.height), idleGap: Math.round(bar2.top - c2.bottom)};
-            }""")
-            check(f'{engine} {lang} {width}: WITH sleep running on 440x956 PWA the full 264 px insight card clears the tab bar ({with_run})',
-                  with_run['runGap'] >= 8 and with_run['runCardH'] >= 260 and with_run['idleGap'] >= 8)
+            # Recent care comes first. A parent can still scroll the whole insight above the tabs.
+            for running in (True, False):
+                if not running:
+                    page.evaluate("S.sleepRun = null; render()")
+                layout = page.evaluate("""() => {
+                    const scroll = document.querySelector('.scroll');
+                    const card = document.querySelector('.insight');
+                    const tabs = document.querySelector('.tabbar').getBoundingClientRect();
+                    scroll.scrollTop = 0;
+                    const latest = document.querySelector('.card:has(> [data-act="tab"][data-arg="log"])').getBoundingClientRect();
+                    scroll.scrollTop = scroll.scrollHeight;
+                    const insight = card.getBoundingClientRect();
+                    scroll.scrollTop = 0;
+                    return {latestGap: tabs.top - latest.bottom, insightGap: tabs.top - insight.bottom,
+                            top: insight.top - scroll.getBoundingClientRect().top, height: insight.height};
+                }""")
+                check(f'{engine} {lang} {width}: Latest fits and the whole insight scrolls above the tabs (sleep running {running}, {layout})',
+                      layout['latestGap'] >= 8 and layout['insightGap'] >= 8 and layout['top'] >= 0 and layout['height'] >= 260)
+            page.evaluate("run => { S.sleepRun = run; render() }", page.st['sleepRun'])
             # Form footer and Confirm dialog apply 1x safe-bottom (34 px), never doubled (68 px), flush to viewport bottom.
             page.evaluate("act('open-dia')")
             foot_check = page.evaluate("""() => {

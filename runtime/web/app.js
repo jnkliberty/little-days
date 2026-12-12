@@ -14,7 +14,10 @@ const W = {
   glance: ['At a glance', 'De un vistazo'],
   chartDiapers: ['Diapers', 'Pañales'],
   dailyRhythm: ['Daily rhythm', 'Ritmo diario'],
-  chartPeriod: [n => n===1?'Daily average for the last full day':`Daily averages for the last ${n} full days`, n => n===1?'Promedio diario del último día completo':`Promedios diarios de los últimos ${n} días completos`],
+  chartPeriod: [
+    n => (n===1?'Daily average for the last full day':`Daily averages for the last ${n} full days`) + ', 7 AM to 7 AM',
+    n => (n===1?'Promedio diario del último día completo':`Promedios diarios de los últimos ${n} días completos`) + ', de 7 a. m. a 7 a. m.',
+  ],
   chartCoverage: [(n,total)=>`Logged on ${n} of ${total} days`,(n,total)=>`Registros en ${n} de ${total} días`],
   chartNoneYet: ['No records yet.', 'Todavía no hay registros.'],
   chartNoDayRecords: ['No records', 'Sin registros'],
@@ -1358,9 +1361,7 @@ function homeHTML() {
     runs.push(`<section class="card" role="status"><h2>${esc(kind)}</h2><p>${S.lang==='es'?`${who} está deteniendo el cronómetro.`:`${who} is stopping the timer.`}</p></section>`);
   }
   const latest=latestCard(),extras=homeExtras(),empty=!runs.length&&latest.includes('latest-empty');
-  // Round 3, no record at all: Latest with "Nothing logged yet". Round 3 also drops the insight card here; the app keeps it (age facts do not need records) until the director says otherwise.
   const body=empty&&!extras?latest:`<div class="group">${latest}${extras}</div>`;
-  // The Crying card (card C) joins the tiles in one group, and the cry question sits over the insight card (cry-ui.js).
   const tiles=S.sampleReadOnly?'':LittleDaysCryUI.homeTilesHTML(`<section class="tiles" aria-label="${t('logAria')}">${tileHTML()}</section>`);
   const question=LittleDaysCryUI.askHTML(),insight=statusCard();
   const first=homeHeader()+sample+(runs.length?`<div class="group">${runs.join('')}</div>`:'')+tiles+question;
