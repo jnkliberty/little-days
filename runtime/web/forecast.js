@@ -15,7 +15,7 @@
 globalThis.LittleDaysForecast = (() => {
   const MIN_GAPS = 8;
   const math = () => globalThis.LittleDaysCareMath;
-  const quantile = (sorted, p) => { const i = (sorted.length - 1) * p, lo = Math.floor(i); return sorted[lo] + (sorted[Math.ceil(i)] - sorted[lo]) * (i - lo); };
+  const {quantile} = math();
   const round5 = m => Math.round(m / 5) * 5;
 
   function windowOf(gaps, last, now, period) {

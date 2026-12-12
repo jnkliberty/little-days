@@ -8,7 +8,6 @@ const DAY_START = 420; // 7:00 AM
 async function loadModules() {
   await import('../web/trends.js');
   await import('../web/care-math.js');
-  await import('../web/forecast.js');
   await import('../web/age-norms.js');
   await import('../web/charts.js');
   await import('../web/care-guidance.js');
@@ -259,6 +258,12 @@ test('G3-7 Sleep report computes night/nap split, nap count, bedtime/wake across
   assert.equal(wkSparse.averages.longestSleep, 600, 'period maximum, not average of 480 and 600');
   const slSparse = reports.sleepReport({ entries: sparse, todayISO: '2026-11-23', nowMin: 570, windowDays: 7, birthDate: '2026-10-01' });
   assert.equal(slSparse.longestSleep, 600, 'Sleep report longestSleep is the period maximum');
+});
+
+test('reports average the two middle gaps without loading forecasts', async () => {
+  const {reports} = await loadModules();
+  const feeds = [500, 560, 740].map(t => ({type: 'feed', t}));
+  assert.equal(reports.feedGaps(feeds, 0, 1).all.median, 120);
 });
 
 test('G3-8 Eating report computes feed gaps, nursing side balance, 1-feed state, and CDC newborn band', async () => {

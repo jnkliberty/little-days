@@ -1,12 +1,12 @@
 /* Pure report data and calculations for Group 3 (plan 2026-11-21, lines 233 to 253).
-   Touches no DOM or network. Calls LittleDaysTrends, LittleDaysCareMath, LittleDaysForecast, LittleDaysAgeNorms and LittleDaysCareGuidance
+   Touches no DOM or network. Calls LittleDaysTrends, LittleDaysCareMath, LittleDaysAgeNorms and LittleDaysCareGuidance
    so there is never a second copy of the sleep, feed, gap, or age-band math. */
 globalThis.LittleDaysReports = (() => {
   const DAY = 1440;
   const MAX_CHUNK = 31;
   const trends = () => globalThis.LittleDaysTrends;
   const math = () => globalThis.LittleDaysCareMath;
-  const fc = () => globalThis.LittleDaysForecast;
+  const {quantile} = math();
   const norms = () => globalThis.LittleDaysAgeNorms;
   const guidance = () => globalThis.LittleDaysCareGuidance;
   const finite = Number.isFinite;
@@ -17,7 +17,6 @@ globalThis.LittleDaysReports = (() => {
   };
   const clockOf = minute => ((Math.round(minute) % DAY) + DAY) % DAY;
   const mean = list => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);
-  const quantile = (sorted, p) => (fc()?.quantile ? fc().quantile(sorted, p) : sorted[Math.floor((sorted.length - 1) * p)]);
 
   // Last Monday at 7:00 AM that has already passed, as a day offset from todayISO.
   function weeklyEndOffset(todayISO, nowMin) {

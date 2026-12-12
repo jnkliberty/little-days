@@ -4,6 +4,10 @@
 globalThis.LittleDaysCareMath = (() => {
   const DAY = 1440, WINDOW = 7 * DAY, DAY_FROM = 7 * 60, NIGHT_FROM = 19 * 60;
   const finite = Number.isFinite;
+  function quantile(sorted, p) {
+    const index = (sorted.length - 1) * p, lower = Math.floor(index);
+    return sorted[lower] + (sorted[Math.ceil(index)] - sorted[lower]) * (index - lower);
+  }
   const partOf = minute => { const m = ((minute % DAY) + DAY) % DAY; return m >= DAY_FROM && m < NIGHT_FROM ? 'day' : 'night'; };
   const sleepEnd = entry => finite(entry.tEnd) ? entry.tEnd : entry.t + entry.dur;
 
@@ -70,5 +74,5 @@ globalThis.LittleDaysCareMath = (() => {
     return finite(n) && n >= 0.1 && n <= 168 ? n : null;
   }
 
-  return {DAY, WINDOW, DAY_FROM, NIGHT_FROM, partOf, sleepEnd, feedSessions, feedPoints, sleepPoints, gapsOf, missingDays, isComplete, ageDaysOf, validMedNext, parseMedNext};
+  return {DAY, WINDOW, DAY_FROM, NIGHT_FROM, quantile, partOf, sleepEnd, feedSessions, feedPoints, sleepPoints, gapsOf, missingDays, isComplete, ageDaysOf, validMedNext, parseMedNext};
 })();
