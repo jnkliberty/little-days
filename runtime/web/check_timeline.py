@@ -169,8 +169,21 @@ def audit_earlier_days(browser, base):
     page.wait_for_load_state("networkidle")
     empty = page.evaluate("(() => { const day = document.querySelector('.day[data-day=\"-3\"]'); return [day.querySelector('h2').firstChild.textContent, day.querySelector('.card p.sub').textContent]; })()")
     check(f"a day with no record keeps its heading and one line: {empty}", page.locator(".day").count() == 5 and empty == ["Sat, Nov 7", "Nothing logged this day."])
-    page.st["preferences"] = {**page.st.get("preferences", {}), "lang": "es"}  # the server copy says Spanish too, so a poll cannot put English back
-    page.evaluate("S.lang = 'es'; render()")
+    # A range reply can still carry English while the preference save is in flight.
+    def save_language(route):
+        body = route.request.post_data_json
+        page.st["preferences"]["language"] = body["lang"]
+        route.fulfill(json={"status": "saved", "operationId": body["operationId"], "state": page.st})
+
+    page.route("**/api/preferences", save_language)
+    result = page.evaluate("""async () => {
+        const earlier = await LittleDaysAPI.state();
+        await persistPreferences({lang: 'es'});
+        const late = applyServerData(earlier);
+        render();
+        return [earlier.preferences.language, late, S.lang];
+    }""")
+    check("a late English reply cannot reverse the saved Spanish preference", result == ["en", "stale", "es"])
     link = page.get_by_role("button", name="Ver el día anterior").count()
     check("the link has Spanish text", link == 1)
     page.context.close()
