@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { eventTimestamp, localDate, localMidnight, mapBabyBuddyRecord, relativeMinutes } from '../server/mapping.ts';
 import { getZone, setZone, zoneFromEnv } from '../server/zone.ts';
+import '../web/care-math.js';
 import '../web/trends.js';
 
 // America/Chicago changes its clock on 2026-03-08 (a 23-hour day) and 2026-11-01 (a 25-hour day).

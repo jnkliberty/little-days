@@ -265,7 +265,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch, requi
     return {owner: session.adult, baselineIds: rows.filter(row => Number.isSafeInteger(row.id) && childId(row) === config.id).map(row => String(row.id))};
   }
 
-  function beginUpload(session: Session, input: PhotoInput, prepared: ReturnType<typeof prepareUpload>, baseline: {owner: string; baselineIds: string[]}) {
+  function beginUpload(session: Session, input: PhotoInput, prepared: ReturnType<typeof prepareUpload>, baseline: Awaited<ReturnType<typeof captureBaseline>>) {
     const {config, target, resource, fields, metadata} = prepared;
     const requestBody = {child: config.id, fields, event: input.event, digest: input.digest, ...(target ? {baseline: baseline.baseline} : resource === 'portrait' ? {baseline: baseline.baseline} : {baselineIds: baseline.baselineIds})};
     const duplicate = pendingDuplicate(session, resource, requestBody, target);

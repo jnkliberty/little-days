@@ -36,7 +36,7 @@ export function createCareIntegration({ care, sessions, token, subjectId, userId
     if (req.headers['content-length'] && req.headers['content-length'] !== '0' || req.headers['transfer-encoding']) throw new HttpError(400, 'This request cannot include a body.');
     if ([...url.searchParams.keys()].some(key => !['from', 'to'].includes(key)) || url.searchParams.getAll('from').length !== 1 || url.searchParams.getAll('to').length !== 1) throw new HttpError(400, 'Use one UTC start and end time.');
     limit(`care:${req.socket.remoteAddress || 'unknown'}`);
-    if (!careLinkConfigured({ token, subjectId, userId })) throw new HttpError(503, 'Care sharing is unavailable.');
+    if (userId === undefined || !careLinkConfigured({ token, subjectId, userId })) throw new HttpError(503, 'Care sharing is unavailable.');
     try {
       const identity = await sessions.identityForUser(userId);
       if (identity.id !== userId) throw new Error('Account identity mismatch');

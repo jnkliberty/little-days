@@ -127,6 +127,8 @@ function boundedText(value: unknown, limit: number, label: string): string {
   return value.trim();
 }
 
+function number(value: unknown, label: string, optional?: false): number;
+function number(value: unknown, label: string, optional: true): number | undefined;
 function number(value: unknown, label: string, optional = false): number | undefined {
   if (optional && (value == null || value === '')) return undefined;
   if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) throw new HttpError(400, `Enter a valid ${label}.`);

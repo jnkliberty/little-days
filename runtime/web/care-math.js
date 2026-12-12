@@ -7,14 +7,19 @@ globalThis.LittleDaysCareMath = (() => {
   const partOf = minute => { const m = ((minute % DAY) + DAY) % DAY; return m >= DAY_FROM && m < NIGHT_FROM ? 'day' : 'night'; };
   const sleepEnd = entry => finite(entry.tEnd) ? entry.tEnd : entry.t + entry.dur;
 
-  function feedPoints(entries, now) {
+  function feedSessions(entries, now = Infinity) {
     const sessions = new Map();
     entries.forEach((entry, index) => {
       if (!entry || (entry.type !== 'feed' && entry.type !== 'bottle') || !finite(entry.t) || entry.t > now) return;
-      const key = entry.sid ? `session:${entry.sid}` : `entry:${entry.id ?? index}`;
-      sessions.set(key, [...(sessions.get(key) || []), entry]);
+      const key = entry.sid ? `session:${entry.sid}` : entry.id != null ? `entry:${entry.id}` : `row:${index}`;
+      if (!sessions.has(key)) sessions.set(key, []);
+      sessions.get(key).push(entry);
     });
-    return [...sessions.values()].map(parts => {
+    return [...sessions.values()];
+  }
+
+  function feedPoints(entries, now) {
+    return feedSessions(entries, now).map(parts => {
       const start = Math.min(...parts.map(p => p.t)), bottles = parts.filter(p => p.type === 'bottle');
       // A bottle with a unit that is not ml (the server says 'unknown' when it cannot tell) stays a feed; only its amount is left out.
       const ml = bottles.reduce((sum, p) => sum + (finite(p.ml) && p.ml > 0 && (p.unit === undefined || p.unit === 'ml') ? p.ml : 0), 0);
@@ -65,5 +70,5 @@ globalThis.LittleDaysCareMath = (() => {
     return finite(n) && n >= 0.1 && n <= 168 ? n : null;
   }
 
-  return {DAY, WINDOW, DAY_FROM, NIGHT_FROM, partOf, sleepEnd, feedPoints, sleepPoints, gapsOf, missingDays, isComplete, ageDaysOf, validMedNext, parseMedNext};
+  return {DAY, WINDOW, DAY_FROM, NIGHT_FROM, partOf, sleepEnd, feedSessions, feedPoints, sleepPoints, gapsOf, missingDays, isComplete, ageDaysOf, validMedNext, parseMedNext};
 })();

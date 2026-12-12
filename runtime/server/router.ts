@@ -20,7 +20,7 @@ export function createRouter({store, records, timers, photos, household, care, a
   async function state(session: Session, url?: URL) {
     const from = url?.searchParams.get('from'), to = url?.searchParams.get('to');
     const base = await household.state(session, from && to ? {from, to} : undefined);
-    const active = base.child ? await timers.active(session) : {};
+    const active = 'child' in base && base.child ? await timers.active(session) : {};
     if ('pendingOperations' in active) return {...base, ...active};
     const pendingOperations = store.pendingOperations(session.adult).map(op => {
       const metadata = op.metadata as Record<string, unknown> | null;

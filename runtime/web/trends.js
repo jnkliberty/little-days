@@ -3,7 +3,6 @@ globalThis.LittleDaysTrends = (() => {
   const DAY_START = 7 * 60;
   const NIGHT_START = 12 * 60;  // 7 PM, counted from the 7 AM day start
   const WINDOW = 7;  // full days before today on every chart and in At a glance (owner request, 2026-11-11, R6)
-  const feedSessionKey = (entry, index) => entry.sid ? `session:${entry.sid}` : `entry:${entry.id ?? index}`;
   const sleepEnd = entry => Number.isFinite(entry.tEnd) ? entry.tEnd : entry.t + entry.dur;
   const offsetOf = minute => Math.floor((minute - DAY_START) / DAY);
   const startOf = offset => offset * DAY + DAY_START;
@@ -48,26 +47,16 @@ globalThis.LittleDaysTrends = (() => {
     }));
   }
 
-  function addFeed(entry, index, feedSessions) {
-    const key = feedSessionKey(entry, index);
-    const session = feedSessions.get(key) || {segments: []};
-    session.segments.push(entry);
-    feedSessions.set(key, session);
-  }
-
-  function addEntry(entry, index, byOffset, feedSessions) {
+  function addEntry(entry, byOffset) {
     if (!entry || !Number.isFinite(entry.t)) return;
     const day = byOffset.get(offsetOf(entry.t));
     if (day) day.logged = true;
-    if (entry.type === 'feed' || entry.type === 'bottle') {
-      addFeed(entry, index, feedSessions);
-      if (entry.type === 'bottle' && day && !entry.live) {
-        if (knownMl(entry)) {
-          day.bottleMl = (day.bottleMl ?? 0) + entry.ml;
-          if (entry.milk === 'breast') day.breastBottleMl = (day.breastBottleMl ?? 0) + entry.ml;
-          else if (entry.milk === 'formula') day.formulaMl = (day.formulaMl ?? 0) + entry.ml;
-        } else day.hasUnknownBottle = true;
-      }
+    if (entry.type === 'bottle' && day && !entry.live) {
+      if (knownMl(entry)) {
+        day.bottleMl = (day.bottleMl ?? 0) + entry.ml;
+        if (entry.milk === 'breast') day.breastBottleMl = (day.breastBottleMl ?? 0) + entry.ml;
+        else if (entry.milk === 'formula') day.formulaMl = (day.formulaMl ?? 0) + entry.ml;
+      } else day.hasUnknownBottle = true;
     } else if (entry.type === 'diaper' && day) {
       day.wet ??= 0;
       day.dirty ??= 0;
@@ -121,27 +110,13 @@ globalThis.LittleDaysTrends = (() => {
     return {values: days.map(day => day[key]), loggedDays, average: loggedDays ? recorded.reduce((sum, day) => sum + day[key], 0) / loggedDays : null};
   }
 
-  function bottleSessionMilk(bottles) {
-    let breast = 0, formula = 0, breastMl = 0, formulaMl = 0;
-    for (const entry of bottles) {
-      if (entry.milk === 'breast') { breast++; if (knownMl(entry)) breastMl += entry.ml; }
-      else if (entry.milk === 'formula') { formula++; if (knownMl(entry)) formulaMl += entry.ml; }
-    }
-    if (breast && !formula) return 'breast';
-    if (formula && !breast) return 'formula';
-    if (breast && formula) return breastMl > formulaMl ? 'breast' : 'formula';
-    return null;
-  }
-
   function addSession(segments, byOffset) {
     segments.sort((a, b) => a.t - b.t);
     const breast = segments.filter(entry => entry.type === 'feed');
     const bottles = segments.filter(entry => entry.type === 'bottle');
     const marker = {t: segments[0].t, L: breast.length ? breast.map(entry => entry.side || '').join('') : 'B', kind: breast.length ? 'breast' : 'bottle'};
-    if (!breast.length) {
-      const milk = bottleSessionMilk(bottles);
-      if (milk) marker.milk = milk;
-    }
+    const milk = bottles[0]?.milk;
+    if (!breast.length && (milk === 'breast' || milk === 'formula') && bottles.every(b => b.milk === milk)) marker.milk = milk;
     const ml = bottles.filter(knownMl).reduce((sum, entry) => sum + entry.ml, 0);
     if (ml) marker.ml = ml;
     if (segments.some(entry => entry.live)) marker.live = true;
@@ -166,11 +141,12 @@ globalThis.LittleDaysTrends = (() => {
   }
 
   function collect(entries, offsets, activeSleep, activeFeed) {
-    const days = offsets.map(makeDay), byOffset = new Map(days.map(day => [day.offset, day])), sessions = new Map();
-    for (const [index, entry] of (Array.isArray(entries) ? entries : []).entries()) addEntry(entry, index, byOffset, sessions);
-    if (activeSleep) addEntry({type: 'sleep', t: activeSleep.t0, dur: activeSleep.now - activeSleep.t0, live: true}, 'active', byOffset, sessions);
-    if (activeFeed) addEntry({...activeFeed, type: activeFeed.side === 'bottle' ? 'bottle' : 'feed', t: activeFeed.t0, live: true}, 'active', byOffset, sessions);
-    for (const {segments} of sessions.values()) addSession(segments, byOffset);
+    const days = offsets.map(makeDay), byOffset = new Map(days.map(day => [day.offset, day]));
+    const records = Array.isArray(entries) ? entries : [];
+    const list = activeFeed ? [...records, {...activeFeed, type: activeFeed.side === 'bottle' ? 'bottle' : 'feed', t: activeFeed.t0, live: true}] : records;
+    for (const entry of list) addEntry(entry, byOffset);
+    if (activeSleep) addEntry({type: 'sleep', t: activeSleep.t0, dur: activeSleep.now - activeSleep.t0, live: true}, byOffset);
+    for (const parts of globalThis.LittleDaysCareMath.feedSessions(list)) addSession(parts, byOffset);
     for (const day of days) {
       day.feeds.sort((a, b) => a.t - b.t);
       const starts = day.feeds.filter(feed => !feed.carry);
@@ -259,5 +235,5 @@ globalThis.LittleDaysTrends = (() => {
     return {total: intervals.reduce((sum, minutes) => sum + minutes, 0), longest: Math.max(0, ...intervals), evidence};
   }
 
-  return {summarize, day, rows, totals, sleepWithin, sleepEnd, feedSessionKey, shiftDate, offsetOf, startOf, DAY_START, NIGHT_START, WINDOW};
+  return {summarize, day, rows, totals, sleepWithin, sleepEnd, shiftDate, offsetOf, startOf, DAY_START, NIGHT_START, WINDOW};
 })();

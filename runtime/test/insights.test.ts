@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
 const context: any = {};
-for (const file of ['development', 'insights']) runInNewContext(readFileSync(new URL(`../web/${file}.js`, import.meta.url), 'utf8'), context);
+for (const file of ['development', 'care-math', 'insights']) runInNewContext(readFileSync(new URL(`../web/${file}.js`, import.meta.url), 'utf8'), context);
 const { pool, next } = context.LittleDaysInsights;
 const permissions = { resources: Object.fromEntries(['children', 'feedings', 'changes', 'sleep', 'tummy-times', 'notes'].map(name => [name, { view: true }])) };
 const input = { today: '2026-11-08', nowMinutes: 720, lang: 'en', child: { birthDate: '2026-10-20' }, permissions };
@@ -23,6 +23,14 @@ test('counts recorded feed sessions once, including duplicates and a session acr
   assert.match(result.find(fact => fact.id.endsWith('2026-11-07')).body, /^1 feed recorded yesterday/);
   assert.equal(result.find(fact => fact.id.endsWith('2026-11-07')).evidence.length, 3);
   assert.ok(result.every(fact => !fact.body.includes('ml')));
+});
+
+test('a single feed ID cannot hide a separate session with a similar name', () => {
+  const [fact] = facts([
+    {id:'a', sid:'1', type:'feed', t:10},
+    {id:'session:1', type:'bottle', t:70, ml:60},
+  ]);
+  assert.match(fact.body, /^2 feeds recorded today/);
 });
 
 test('only current permitted records produce facts; missing permission fails closed', () => {

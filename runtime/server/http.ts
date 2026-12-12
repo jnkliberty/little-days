@@ -41,7 +41,7 @@ export function cookie(req: IncomingMessage, name: string): string {
   return values[0].slice(name.length + 1);
 }
 
-export async function body(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Buffer> {
+export async function body(req: IncomingMessage, maxBytes = 64 * 1024): Promise<Buffer<ArrayBuffer>> {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of req) {

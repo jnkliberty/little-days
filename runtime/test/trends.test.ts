@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+await import('../web/care-math.js');
 await import('../web/trends.js');
 const { summarize, day, rows, totals } = (globalThis as any).LittleDaysTrends;
 
@@ -388,7 +389,7 @@ test('3-way feed split separates nursing, breast milk bottles, and formula bottl
     { id: 'b1', type: 'bottle', milk: 'breast', ml: 120, unit: 'ml', t: -1440 + 650 },
     { id: 'b2', type: 'bottle', milk: 'breast', ml: 90, unit: 'ml', t: -1440 + 800 },
     { id: 'f1', type: 'bottle', milk: 'formula', ml: 60, unit: 'ml', t: -1440 + 950 },
-    // Mixed bottle session (same sid): larger volume determines session milk label while each bottle's mL stays exact
+    // Both milks belong to one feed. Neither describes the whole feed.
     { id: 'm1', type: 'bottle', sid: 'mix-bm', milk: 'breast', ml: 80, unit: 'ml', t: -1440 + 1100 },
     { id: 'm2', type: 'bottle', sid: 'mix-bm', milk: 'formula', ml: 30, unit: 'ml', t: -1440 + 1105 },
   ];
@@ -396,9 +397,9 @@ test('3-way feed split separates nursing, breast milk bottles, and formula bottl
   assert.equal(d.feedCount, 5);
   assert.equal(d.breastCount, 1);
   assert.equal(d.bottleCount, 4);
-  assert.equal(d.breastBottleCount, 3);
+  assert.equal(d.breastBottleCount, 2);
   assert.equal(d.formulaCount, 1);
-  assert.equal(d.otherBottleCount, 0);
+  assert.equal(d.otherBottleCount, 1);
   assert.equal(d.bottleMl, 380);
   assert.equal(d.breastBottleMl, 290);
   assert.equal(d.formulaMl, 90);

@@ -3,7 +3,7 @@ import type {Store} from './store.ts';
 import type {Session} from './app.ts';
 import type {createLocalData} from './local-data.ts';
 import {HttpError} from './http.ts';
-import {instant,mapEvent,relativeMinutes,type MappedWrite,type UnitContract} from './mapping.ts';
+import {instant,mapEvent,relativeMinutes,type MappedEvent,type UnitContract} from './mapping.ts';
 import {localActor,grant,need,transaction,putMapped,checkSleep,childId,updateResult,type LocalActor} from './local-common.ts';
 
 type Row=Record<string,any>;
@@ -78,22 +78,22 @@ export function createLocalTimers({db,store,data,now=()=>new Date()}:{db:Databas
     }
     return {type:'other',what:meta.kind,completed:true,...base};
   }
-  function mapped(actor:LocalActor,event:Row,ownTimer=0):MappedWrite|Row {
+  function mapped(actor:LocalActor,event:Row,ownTimer=0):MappedEvent {
     const config=childId(store),value=mapEvent(event,config,now(),store.getSetting('app','unitContract') as UnitContract);
     const write=value.writes[0];
     const type=write?.resource??'tummy-times';
     need(store,actor,type,'view');need(store,actor,type,'add');
     if(write?.resource==='sleep')checkSleep(db,config,String(write.body.start),String(write.body.end),undefined,ownTimer);
-    return write??{local:value.local};
+    return value;
   }
   function saveEvent(actor:LocalActor,event:Row,ownTimer=0):string {
     const write=mapped(actor,event,ownTimer);
-    if(write.local) {
+    if(!write.writes.length && write.local) {
       const key=opId(event._operationId),local=write.local;
       store.putAppEvent({id:key,adult:actor.adult,kind:local.kind,occurredAt:local.occurredAt,details:local.details});
       return `app:${key}`;
     }
-    return putMapped(store,data,actor,write as MappedWrite);
+    return putMapped(store,data,actor,write.writes[0]);
   }
   function deleteTimer(timer:number) {data.remove('timers',timer);store.deleteEventMetadata('timers',String(timer));}
   function createTimer(actor:LocalActor,meta:Row,at:string):Row {
@@ -201,7 +201,7 @@ export function createLocalTimers({db,store,data,now=()=>new Date()}:{db:Databas
     actorChecked(actor);const end=time(cutoff);
     const timer=rows().find(row=>metadata(row.id).kind==='sleep'&&Date.parse(row.start)<Date.parse(end)&&!pending(row.id));
     if(!timer)return {};
-    const meta=metadata(timer.id),event={...eventFor(timer,meta,end,{}),_interruption:true,_confirmed:confirmOther||Number(timer.user)===actor.id};
+    const meta=metadata(timer.id),event:Row={...eventFor(timer,meta,end,{}),_interruption:true,_confirmed:confirmOther||Number(timer.user)===actor.id};
     if(!grant(store,actor,'timers','delete')||!grant(store,actor,'sleep','view')||!grant(store,actor,'sleep','add'))return {eventSaved:true,sleepEnded:false,sleepNeedsAttention:true,warning:'The event saved. This adult cannot end sleep.'};
     if(Date.parse(event.end)-Date.parse(event.start)>MAX_PERIOD) {
       const result=reserve(actor,timer,meta,event,{operationId},null,false);

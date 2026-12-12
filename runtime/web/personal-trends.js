@@ -26,7 +26,7 @@ globalThis.LittleDaysPersonalTrends = (() => {
   function pool({entries, child, today, nowMinutes, readDates, permissions, lang, units} = {}) {
     const dates = calendar(today);
     if (!dates || !Number.isFinite(nowMinutes) || nowMinutes < 0 || nowMinutes >= DAY || !readDates?.has(today)) return [];
-    const {sleepWithin, sleepEnd, feedSessionKey, DAY_START, NIGHT_START, WINDOW} = LittleDaysTrends;
+    const {sleepWithin, sleepEnd, DAY_START, NIGHT_START, WINDOW} = LittleDaysTrends;
     const es = lang === 'es', text = (en, spanish) => es ? spanish : en;
     const locale = text('en-US', 'es-MX');
     const numbers = new Intl.NumberFormat(locale, {maximumFractionDigits:1});
@@ -64,20 +64,17 @@ globalThis.LittleDaysPersonalTrends = (() => {
       seen.add(entry.id);
       return true;
     }).sort((a,b) => a.t - b.t);
-    const sessions = new Map(), bottles = [], diapers = [], sleeps = [];
+    const bottles = [], diapers = [], sleeps = [];
     for (const entry of records) {
-      if (entry.type === 'feed' || entry.type === 'bottle') {
-        const key = feedSessionKey(entry);
-        if (!sessions.has(key)) sessions.set(key, []);
-        sessions.get(key).push(entry);
-        if (entry.type === 'bottle') bottles.push(entry);
+      if (entry.type === 'bottle') {
+        bottles.push(entry);
       } else if (entry.type === 'diaper' && ['W','D','B'].includes(entry.kind)) {
         diapers.push(entry);
       } else if (entry.type === 'sleep' && Number.isFinite(entry.dur) && entry.dur > 0 && entry.dur <= DAY && sleepEnd(entry) <= nowMinutes) {
         sleeps.push(entry);
       }
     }
-    const groups = [...sessions.values()];
+    const groups = globalThis.LittleDaysCareMath.feedSessions(records);
     const includes = (entry, start, end, inclusive) => entry.t >= start && (entry.t < end || inclusive && entry.t === end);
     const feedEnd = entry => Number.isFinite(entry.dur) ? sleepEnd(entry) : entry.t;
     const feedPartsWithin = (start, end, inclusive) => groups.filter(group => includes(group[0], start, end, inclusive))

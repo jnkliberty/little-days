@@ -44,9 +44,13 @@ function remoteSessions() {
 }
 const sessions = local?.sessions ?? remoteSessions();
 const passcodeOff = process.env.LITTLE_DAYS_PASSCODE === 'off';
-const records = local?.records ?? createRecords({store, sessions, requireVersions: true});
 const alerts = createAlerts({store, sessions, pushContact: process.env.LITTLE_DAYS_PUSH_CONTACT, passcodeOff});
-const timers = local?.timers ?? createTimers({store, sessions, records:records as ReturnType<typeof createRecords>, onTakeOverSaved: (session, opId) => alerts.onWrite(session, opId)});
+function remoteCareServices() {
+  const records = createRecords({store, sessions, requireVersions: true});
+  const timers = createTimers({store, sessions, records, onTakeOverSaved: (session, opId) => alerts.onWrite(session, opId)});
+  return {records, timers};
+}
+const {records, timers} = local ?? remoteCareServices();
 const photos = local?.photos ?? createPhotos({store, sessions, baseUrl:baseUrl!, requireVersions: true});
 const household = createHousehold({store, sessions, records, requireDutyVersion:true});
 // An install with an existing care consumer sets LITTLE_DAYS_CARE_SOURCE to the value that consumer already reads.

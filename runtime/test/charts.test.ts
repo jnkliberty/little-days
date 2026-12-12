@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 const context = vm.createContext({});
-for (const path of ['vendor/d3-array-ticks-3.2.4.js', 'trends.js', 'charts.js']) {
+for (const path of ['vendor/d3-array-ticks-3.2.4.js', 'care-math.js', 'trends.js', 'charts.js']) {
   vm.runInContext(readFileSync(new URL(`../web/${path}`, import.meta.url), 'utf8'), context);
 }
 const charts = context.LittleDaysCharts;

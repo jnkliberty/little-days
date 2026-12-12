@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { HttpError } from './http.ts';
-import { requirePermission } from './records.ts';
+import { requirePermission, type OperationResult } from './records.ts';
 import { findConflicts, overlapDetails } from './sleep-overlap.ts';
 import type { Session } from './app.ts';
 import type { Store, Operation } from './store.ts';
@@ -17,7 +17,7 @@ type Input = { operationId: string; kind?: unknown; side?: unknown; nap?: unknow
 type StopInput = { operationId: string; amounts?: unknown; confirmOther?: unknown; note?: unknown; at?: unknown; pause?: boolean; automatic?: boolean };
 type EventBody = Record<string, unknown> & { start: string; end: string };
 type Sessions = { request(sessionId: string, request: { resource: string; method: string; id?: string | number; query?: Record<string, string | number>; body?: unknown }): Promise<unknown> };
-type Records = { createEvent(session: Session, input: { operationId: string; event: Record<string, unknown> }, owner?: string): Promise<{ status: 'saved'; id: string } | { status: 'pending'; pendingOperation: string }> };
+type Records = { createEvent(session: Session, input: { operationId: string; event: Record<string, unknown> }, owner?: string): OperationResult | Promise<OperationResult> };
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KINDS = new Set<TimerKind>(['feed', 'sleep', 'pump', 'tummy', 'bath']);
@@ -427,7 +427,7 @@ export function createTimers({ store, sessions, records, now = Date.now, log = l
     if (await settleOldStarts(session, normalized.metadata.kind, live)) live = await listTimers(session);
     for (const row of live) {
       const id = identifier(row.id);
-      const meta = id && metaFor(id);
+      const meta = id ? metaFor(id) : null;
       if (meta?.value.kind === normalized.metadata.kind) throw new HttpError(409, 'A timer of this type is already active.');
     }
     const samePending = store.pendingOperations().some(op => op.resource === 'timers' && object(op.metadata)?.kind === normalized.metadata.kind && object(op.metadata)?.nextTimerOperationId !== normalized.operationId);

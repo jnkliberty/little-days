@@ -216,6 +216,33 @@ def audit_glance(page, state):
           'from the bottle' not in glance_text and 'breast milk (bottle)' not in glance_text)
 
 
+def audit_feed_story(page, state):
+    page.evaluate("""() => {
+      S.entries = [
+        {id:'a', type:'bottle', sid:'pair', t:-900, milk:'breast', ml:30},
+        {id:'b', type:'bottle', sid:'pair', t:-895, milk:'formula', ml:30},
+        {id:'c', type:'feed', t:-840, side:'L', dur:10},
+        {id:'d', type:'feed', t:-660, side:'R', dur:10}
+      ];
+      render();
+    }""")
+    gap = page.locator('[data-chart="glance"] [data-r="R2"]').inner_text().replace(' ', ' ')
+    check('60 and 180 minutes have a median of 120 minutes in Charts', gap == 'Usual gap 2 h', gap)
+    check('both milks count as one bottle without a formula label',
+          page.evaluate("() => S.chartRows.at(-2).otherBottleCount===1 && S.chartRows.at(-2).formulaCount===0"))
+    page.evaluate("() => {S.entries=S.entries.slice(0,2); S.tab='home'; render()}")
+    latest = page.get_by_role('heading', name='Latest').locator('..').inner_text().replace(' ', ' ').lower()
+    check('Latest shows both parts of one feed', 'breast milk' in latest and 'formula' in latest and latest.count('30 ml') == 2, latest)
+    page.evaluate("""() => {
+      S.entries=[{id:'x', type:'feed', side:'L', sid:'nurse', t:660, dur:10},
+                 {id:'y', type:'bottle', sid:'nurse', t:670, milk:'breast', ml:60}];
+      render();
+    }""")
+    mixed = page.get_by_role('heading', name='Latest').locator('..').inner_text().replace(' ', ' ').lower()
+    check('Latest times the feed from its start and names the bottle after nursing',
+          'fed 1 h ago' in mixed and 'left' in mixed and 'bottle' in mixed and '60 ml' in mixed, mixed)
+
+
 def audit_layout(page, language, theme):
     page.evaluate("([lang,theme])=>{S.lang=lang;S.chartDetail=null;setThemeMode(theme);render()}", [language, theme])
     label = f'C6 {language} {theme}'
@@ -733,6 +760,10 @@ def audit_newborn_range(page, state):
 def audit_newborn_missing(page, state):
     for lang, sleep, diaper in [('en', 'no sleep logged', 'no diapers logged'), ('es', 'sin sueño registrado', 'sin pañales registrados')]:
         page.evaluate('lang=>{S.lang=lang;S.chartDetail=null;render()}', lang)
+        rows = page.locator('[data-chart="glance"] li').all_inner_texts()
+        coverage = '1 of 2 days' if lang == 'en' else '1 de 2 días'
+        check(f'F2 {lang} only incomplete averages show their recorded day count',
+              coverage not in rows[0] and coverage in rows[1] and coverage in rows[2], rows)
         for kind, word in [('sleep', sleep), ('wet', diaper), ('dirty', diaper)]:
             pick_by_key(page, kind, ['Home'])
             text = readout(page, kind).inner_text().lower()
@@ -854,6 +885,7 @@ def audit_tables(page, state):
 
 def run_checks(browser, base):
     run_case(browser, base, 'G-glance', audit_glance)
+    run_case(browser, base, 'feed-story', audit_feed_story)
     for name, audit in [('F1-newborn', audit_newborn_range), ('F2-newborn', audit_newborn_missing), ('F3-newborn', audit_newborn_kinds),
                         ('F5-newborn', audit_newborn_naps), ('F6-newborn', audit_newborn_sleep_start)]:
         run_case(browser, base, name, audit, newborn_fixture())

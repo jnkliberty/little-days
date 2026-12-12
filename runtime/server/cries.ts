@@ -352,7 +352,7 @@ export function createCries({ store, now = Date.now }: { store: Store; now?: () 
 
   // The two passages that the Crying screen links, in both languages. A session is all that this route needs.
   function passages(res: ServerResponse) {
-    const pick = (spanish: boolean) => careGuidance(spanish).filter(item => PASSAGES.includes(item.id));
+    const pick = (spanish: boolean) => careGuidance(spanish).filter((item:{id:string}) => PASSAGES.includes(item.id));
     json(res, 200, { en: pick(false), es: pick(true) });
   }
 

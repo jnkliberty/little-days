@@ -353,6 +353,7 @@ globalThis.LittleDaysReports = (() => {
     exportUrl,
     weeklyReport,
     sleepReport,
+    feedGaps,
     eatingReport,
     doctorReport,
   };

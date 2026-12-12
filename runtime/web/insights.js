@@ -69,12 +69,7 @@ globalThis.LittleDaysInsights = (() => {
       seen.add(entry.id);
       return true;
     });
-    const sessions = new Map();
-    for (const entry of records.filter(entry => entry.type === 'feed' || entry.type === 'bottle')) {
-      const key = entry.sid ? `session:${entry.sid}` : entry.id;
-      if (!sessions.has(key)) sessions.set(key, []);
-      sessions.get(key).push(entry);
-    }
+    const sessions = globalThis.LittleDaysCareMath.feedSessions(records);
     const facts = [], tummyDays = [];
     for (const offset of [0, -1]) {
       const date = offset === 0 ? today : yesterday(today);
@@ -83,7 +78,7 @@ globalThis.LittleDaysInsights = (() => {
       const day = records.filter(inDay);
       const add = (topic, title, body, evidence) => facts.push({id:`record:${topic}:${date}`, kind:'record', topic, title, body,
         evidence:evidence.map(entry => ({kind:'record',id:entry.id,label:text('View record','Ver registro'),date:entry.t < 0 ? yesterday(today) : today}))});
-      const feeds = [...sessions.values()].filter(parts => inDay(parts.reduce((first, entry) => entry.t < first.t ? entry : first)));
+      const feeds = sessions.filter(parts => inDay(parts.reduce((first, entry) => entry.t < first.t ? entry : first)));
       if (feeds.length) add('feeds',text('Recorded feeds','Tomas registradas'),text(`${feeds.length} ${feeds.length === 1 ? 'feed' : 'feeds'} recorded ${period}.`,`${feeds.length} ${feeds.length === 1 ? 'toma registrada' : 'tomas registradas'} ${period}.`),feeds.flat());
       tummyDays.push(day.filter(entry => entry.type === 'other' && entry.what === 'tummy'));
       const diapers = day.filter(entry => entry.type === 'diaper' && ['W','D','B'].includes(entry.kind));

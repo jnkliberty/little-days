@@ -15,6 +15,7 @@ const W = {
   chartDiapers: ['Diapers', 'Pañales'],
   dailyRhythm: ['Daily rhythm', 'Ritmo diario'],
   chartPeriod: [n => n===1?'Daily average for the last full day':`Daily averages for the last ${n} full days`, n => n===1?'Promedio diario del último día completo':`Promedios diarios de los últimos ${n} días completos`],
+  chartCoverage: [(n,total)=>`Logged on ${n} of ${total} days`,(n,total)=>`Registros en ${n} de ${total} días`],
   chartNoneYet: ['No records yet.', 'Todavía no hay registros.'],
   chartNoDayRecords: ['No records', 'Sin registros'],
   chartNoDiapers: ['No diapers logged.', 'Sin pañales registrados.'],
@@ -1300,11 +1301,16 @@ const staticBunny=()=>LittleDaysBunny.svg('').replace(' data-idle','');
 function latestCard() {
   const now=nowM(),feedRunning=!!shownRun(),sleepActive=!!shownRun(S.sleepRun)||!!S.sleepPaused,rows=[];
   const row=(cls,art,title,sub)=>`<li class="row ${cls}">${iconBlock(art)}<div><strong>${joinUnits(title)}</strong><span class="sub">${joinUnits(sub)}</span></div></li>`;
-  const feed=feedRunning?null:[...S.entries].filter(e=>(e.type==='feed'||e.type==='bottle')&&e.t<=nowExactM()).sort((a,b)=>b.t-a.t)[0];
-  if(feed){
-    const milk=feed.type==='bottle'?(feed.milk==='breast'?t('milkBreast'):feed.milk==='formula'?t('milkFormula'):''):'';
-    const sub=feed.type==='bottle'?[t('bottleW'),milk,fmtVolEntry(feed)].filter(Boolean).join(' · '):[t(feed.side==='L'?'sideLeft':feed.side==='R'?'sideRight':'sideBoth'),positive(feed.dur)&&durText(feed.dur)].filter(Boolean).join(' · ');
-    rows.push(row('t-feed',feed.type==='bottle'?'bottle':'nurse',t('fedAgo',durText(now-feed.t)),sub));
+  const sessions=feedRunning?[]:LittleDaysCareMath.feedSessions(S.entries,nowExactM());
+  const parts=sessions.map(group=>group.sort((a,b)=>a.t-b.t)).sort((a,b)=>a.at(-1).t-b.at(-1).t).at(-1);
+  if(parts){
+    const nursing=parts.some(part=>part.type==='feed');
+    const sub=parts.flatMap(part=>{
+      if(part.type==='feed')return [t(part.side==='L'?'sideLeft':part.side==='R'?'sideRight':'sideBoth'),positive(part.dur)&&durText(part.dur)];
+      const milk=part.milk==='breast'?t('milkBreast'):part.milk==='formula'?t('milkFormula'):'';
+      return [nursing||parts.length===1||!milk?t('bottleW'):'',milk,fmtVolEntry(part)];
+    }).filter(Boolean).join(' · ');
+    rows.push(row('t-feed',nursing?'nurse':'bottle',t('fedAgo',durText(now-parts[0].t)),sub));
   }
   const sleep=sleepActive?null:lastOf('sleep');
   if(sleep){
@@ -1357,8 +1363,8 @@ function homeHTML() {
   // The Crying card (card C) joins the tiles in one group, and the cry question sits over the insight card (cry-ui.js).
   const tiles=S.sampleReadOnly?'':LittleDaysCryUI.homeTilesHTML(`<section class="tiles" aria-label="${t('logAria')}">${tileHTML()}</section>`);
   const question=LittleDaysCryUI.askHTML(),insight=statusCard();
-  const first=homeHeader()+sample+(runs.length?`<div class="group">${runs.join('')}</div>`:'')+tiles+(question||insight);
-  return `<div class="wrap">${first}${question?insight:''}${body}${LittleDaysReportsUI.homeCardHTML()}</div>`;
+  const first=homeHeader()+sample+(runs.length?`<div class="group">${runs.join('')}</div>`:'')+tiles+question;
+  return `<div class="wrap">${first}${body}${insight}${LittleDaysReportsUI.homeCardHTML()}</div>`;
 }
 function themeRow(){const m=themeMode();return `<div class="theme-row"><span class="fl" id="theme-label">${t('themeTitle')}</span><div class="seg3 seg-control" role="group" aria-labelledby="theme-label">${[['auto','themeAuto'],['on','themeOn'],['off','themeOff']].map(([k,w])=>`<button type="button" class="chip" data-act="theme" data-arg="${k}" aria-pressed="${m===k}">${ic('check','ck')}${t(w)}</button>`).join('')}</div><p>${t('themeHint')}</p></div>`;}
 function upcomingAppointmentsHTML(){
@@ -1707,13 +1713,12 @@ function glanceRow(cls,icon,main,subs=[]) {
 function glanceTile(cls,icon,resource,metric,main,subs) {
   if(!resourceAllowed(resource))return glanceRow(cls,icon,t('trendUnavailable'));
   if(metric.average===null)return glanceRow(cls,icon,t('chartNoneYet'));
+  if(metric.loggedDays<metric.values.length)subs=[...subs,[t('chartCoverage',metric.loggedDays,metric.values.length)]];
   return glanceRow(cls,icon,main,subs);
 }
 // The usual gap (R2): the middle gap between two feed starts in the full chart days. The longest sleep is the longest single sleep in those days.
 function chartUsualGap() {
-  const starts=S.chartRows.slice(0,-1).flatMap(row=>row.feeds.filter(feed=>!feed.carry).map(feed=>feed.t)).sort((a,b)=>a-b);
-  const gaps=starts.slice(1).map((start,i)=>start-starts[i]).sort((a,b)=>a-b);
-  return gaps.length?gaps[Math.floor(gaps.length/2)]:null;
+  return LittleDaysReports.feedGaps(chartEntries(),S.chartRows[0].offset,S.chartRows.at(-1).offset).all.median;
 }
 function chartLongestSleep() {
   const low=S.chartRows[0].offset*1440+LittleDaysTrends.DAY_START, high=S.chartRows.at(-1).offset*1440+LittleDaysTrends.DAY_START;
@@ -1735,11 +1740,10 @@ function glanceBottleSub(metrics) {
 function glanceCard(summary) {
   const metrics=summary.metrics, gap=resourceAllowed('feedings')?chartUsualGap():null;
   const feedSubs=[glanceBottleSub(metrics),gap?[t('usualGap',joinUnits(chartDuration(gap))),'R2']:null].filter(Boolean);
-  const diaperAvailable=resourceAllowed('changes');
   const rows=[
     glanceTile('t-feed','bottle','feedings',metrics.feeds,t('chartFeedsAvg',chartOne(metrics.feeds.average)),feedSubs),
     glanceTile('t-sleep','moon','sleep',metrics.sleepMin,t('chartSleepAvg',chartDuration(metrics.sleepMin.average)),[[t('chartLongestSub',chartDuration(chartLongestSleep())),'']]),
-    diaperAvailable&&metrics.wet.average!==null?glanceRow('t-dia','diaper',t('chartDiaperAvg',chartOne(metrics.wet.average),chartOne(metrics.dirty.average)),[[t('chartDiapers'),'']]):glanceRow('t-dia','diaper',diaperAvailable?t('chartNoneYet'):t('trendUnavailable')),
+    glanceTile('t-dia','diaper','changes',metrics.wet,t('chartDiaperAvg',chartOne(metrics.wet.average),chartOne(metrics.dirty.average)),[[t('chartDiapers'),'']]),
   ];
   return `<section class="card" data-chart="glance"><h2>${t('glance')}</h2><p class="sub">${t('chartPeriod',summary.days.length)}</p><ul>${rows.join('')}</ul></section>`;
 }

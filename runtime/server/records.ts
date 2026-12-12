@@ -8,7 +8,8 @@ import {entryVersion, requireEntryVersion, requireSettledEntry, withEntryLock} f
 
 type Session = { sessionId: string; csrfToken: string; adult: string };
 type Sessions = Pick<SessionService, 'request'> & Partial<Pick<SessionService, 'people'>>;
-type Request = Parameters<Sessions['request']>[2];
+type Request = Parameters<Sessions['request']>[1];
+export type OperationResult = ({status: 'saved'; id: string} | {status: 'pending'; pendingOperation: string} | {status: 'cancelled'; pendingOperation: string} | {status: 'failed'; operationId: string}) & Record<string, unknown>;
 type Range = { from: string; to: string };
 type Payload = { operationId: string; event?: Record<string, unknown> };
 type ChildConfig = { id: number; slug: string; dueDate: string | null };
@@ -61,7 +62,7 @@ function failureFromError(error: unknown, savedIds: string[] = []): Record<strin
   };
 }
 
-function persistOperationFailure(store: Store, operationId: string, failure: Record<string, unknown>, savedIds: string[] = []): Record<string, unknown> {
+function persistOperationFailure(store: Store, operationId: string, failure: Record<string, unknown>, savedIds: string[] = []): OperationResult {
   const current = store.getOperation(operationId);
   if (current && ['pending', 'finishing'].includes(current.state)) {
     const nextMeta = Array.isArray(current.metadata)
@@ -72,7 +73,7 @@ function persistOperationFailure(store: Store, operationId: string, failure: Rec
   return { status: 'failed', operationId, ...failure };
 }
 
-function keepOverlapLocal(store: Store, operationId: string, by: string, write: MappedWrite, event: Record<string, unknown>, childId: number, current: Date): Record<string, unknown> {
+function keepOverlapLocal(store: Store, operationId: string, by: string, write: MappedWrite, event: Record<string, unknown>, childId: number, current: Date): OperationResult {
   const { entry, occurredAt } = overlapEntryFromWrite(write, current, by, operationId);
   const details = { childId, entry, event };
   try {
@@ -82,7 +83,7 @@ function keepOverlapLocal(store: Store, operationId: string, by: string, write: 
   } catch { return { status: 'pending', pendingOperation: operationId }; }
 }
 
-export function operationResult(operation: Operation): Record<string, unknown> {
+export function operationResult(operation: Operation): OperationResult {
   if (operation.state === 'saved') return { status: 'saved', id: operation.babyBuddyIds[0] || operation.babyBuddyId || `app:${operation.id}` };
   if (operation.state === 'cancelled') return { status: 'cancelled', pendingOperation: operation.id };
   if (operation.state === 'failed') {
@@ -287,7 +288,7 @@ function childIdentity(operation: Operation): string | null {
     ? `${child.first_name.trim().toLocaleLowerCase()}|${child.birth_date}` : null;
 }
 
-function saveChildLink(store: Store, operation: Operation, row: Record<string, unknown>, dueDate: string | null): Record<string, unknown> {
+function saveChildLink(store: Store, operation: Operation, row: Record<string, unknown>, dueDate: string | null): OperationResult {
   if (!Number.isSafeInteger(row.id) || typeof row.slug !== 'string') return { status: 'pending', pendingOperation: operation.id, operationId: operation.id, needsReview: true };
   const configured = childConfig(store);
   if (configured && configured.id !== row.id) {
@@ -301,7 +302,7 @@ function saveChildLink(store: Store, operation: Operation, row: Record<string, u
   return { ...operationResult(store.getOperation(operation.id)!), operationId: operation.id };
 }
 
-async function recoverChildOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<Record<string, unknown>> {
+async function recoverChildOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<OperationResult> {
   const request = isRecord(operation.requestBody) ? operation.requestBody : {};
   const input = isRecord(request.babyBuddy) ? request.babyBuddy : {};
   const dueDate = isDate(request.dueDate) ? request.dueDate : null;
@@ -343,7 +344,7 @@ async function recoverChildOperation(store: Store, sessions: Sessions, session: 
   return saveChildLink(store, operation, created, dueDate);
 }
 
-function recoverLocalEvent(store: Store, session: Session, operation: Operation, input: Record<string, unknown>, childId: number): Record<string, unknown> | null {
+function recoverLocalEvent(store: Store, session: Session, operation: Operation, input: Record<string, unknown>, childId: number): OperationResult | null {
   const by = operationBy(operation, session.adult);
   const local = isRecord(input.local) ? input.local : null;
   const localRow = store.getAppEvent(operation.id);
@@ -354,12 +355,13 @@ function recoverLocalEvent(store: Store, session: Session, operation: Operation,
       return operationResult(store.getOperation(operation.id)!);
     }
     if (!localRow) {
-      const entry = isRecord(local.details.entry) ? { ...local.details.entry, id: `app:${operation.id}`, by } : null;
+      const localDetails = isRecord(local.details) ? local.details : {};
+      const entry = isRecord(localDetails.entry) ? { ...localDetails.entry, id: `app:${operation.id}`, by } : null;
       if (!entry || typeof local.kind !== 'string' || typeof local.occurredAt !== 'string') return operationResult(operation);
       if (local.kind === 'appointment') requirePermission(store, session, 'children', 'view');
       requirePermission(store, session, localResource(local.kind), 'view');
       requirePermission(store, session, localResource(local.kind), 'add');
-      store.saveAppEventResult(operation.id, { id: operation.id, adult: by, kind: local.kind, occurredAt: local.occurredAt, details: { ...local.details, childId, entry } }, `app:${operation.id}`);
+      store.saveAppEventResult(operation.id, { id: operation.id, adult: by, kind: local.kind, occurredAt: local.occurredAt, details: { ...localDetails, childId, entry } }, `app:${operation.id}`);
       return operationResult(store.getOperation(operation.id)!);
     }
   }
@@ -383,7 +385,7 @@ function recoverLocalEvent(store: Store, session: Session, operation: Operation,
   return null;
 }
 
-async function recoverEventOperation(store: Store, sessions: Sessions, session: Session, operation: Operation, current: Date): Promise<Record<string, unknown>> {
+async function recoverEventOperation(store: Store, sessions: Sessions, session: Session, operation: Operation, current: Date): Promise<OperationResult> {
   const input = isRecord(operation.requestBody) ? operation.requestBody : {};
   const intent = isRecord(operation.intent) ? operation.intent : {};
   const config = childConfig(store);
@@ -451,7 +453,7 @@ async function recoverEventOperation(store: Store, sessions: Sessions, session: 
   return operationResult(store.getOperation(operation.id)!);
 }
 
-async function recoverUpdateOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<Record<string, unknown>> {
+async function recoverUpdateOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<OperationResult> {
   const intent = isRecord(operation.intent) ? operation.intent : {}, input = isRecord(operation.requestBody) ? operation.requestBody : {};
   const config = childConfig(store), target = typeof intent.target === 'string' ? intent.target : '';
   if (!config || !isRecord(input.write)) return operationResult(operation);
@@ -498,7 +500,7 @@ async function recoverUpdateOperation(store: Store, sessions: Sessions, session:
   return operationResult(store.getOperation(operation.id)!);
 }
 
-async function recoverDeleteOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<Record<string, unknown>> {
+async function recoverDeleteOperation(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<OperationResult> {
   const intent = isRecord(operation.intent) ? operation.intent : {}, target = typeof intent.target === 'string' ? intent.target : '';
   const parsed = parseRecordId(target), config = childConfig(store);
   requirePermission(store, session, parsed.resource, 'view');
@@ -535,13 +537,13 @@ async function recoverDeleteOperation(store: Store, sessions: Sessions, session:
   }
 }
 
-function markNeedsReview(store: Store, operation: Operation): Record<string, unknown> {
+function markNeedsReview(store: Store, operation: Operation): OperationResult {
   const metadata = isRecord(operation.metadata) ? operation.metadata : {};
   if (metadata.needsReview !== true) store.updateUnresolvedOperationMetadata(operation.id, { ...metadata, needsReview: true });
   return operationResult(store.getOperation(operation.id)!);
 }
 
-async function recoverAppOperation(store: Store, session: Session, operation: Operation): Promise<Record<string, unknown>> {
+async function recoverAppOperation(store: Store, session: Session, operation: Operation): Promise<OperationResult> {
   const intent = isRecord(operation.intent) ? operation.intent : {}, input = isRecord(operation.requestBody) ? operation.requestBody : {};
   const target = typeof intent.target === 'string' ? intent.target : '', key = target.startsWith('app:') ? target.slice(4) : '';
   const config = childConfig(store), childId = Number(input.childId);
@@ -694,13 +696,13 @@ function splitPermissions(store: Store, session: Session): void {
   for (const action of ['view', 'change', 'add']) requirePermission(store, session, 'sleep', action);
 }
 
-function failSplit(store: Store, operation: Operation): Record<string, unknown> {
+function failSplit(store: Store, operation: Operation): OperationResult {
   writeMetadata(store, operation, { error: isRecord(operation.metadata) && operation.metadata.error || 'The split was not saved. Nothing changed. Try again.' });
   store.finishOperation(operation.id, 'failed');
   return operationResult(store.getOperation(operation.id)!);
 }
 
-function finishSplit(store: Store, operation: Operation, second: Record<string, unknown>): Record<string, unknown> {
+function finishSplit(store: Store, operation: Operation, second: Record<string, unknown>): OperationResult {
   const input = operation.requestBody as Record<string, any>, secondId = `sleep:${rowId(second)}`;
   // Store the ID before metadata: the creation check excludes rows with metadata.
   store.finishOperation(operation.id, 'finishing', String(input.id), [String(input.id), secondId]);
@@ -722,7 +724,7 @@ async function splitRows(store: Store, sessions: Sessions, session: Session, ope
   return { first, second, storedId, ambiguous: candidates.length > 1 };
 }
 
-async function restoreSplit(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<Record<string, unknown>> {
+async function restoreSplit(store: Store, sessions: Sessions, session: Session, operation: Operation): Promise<OperationResult> {
   const input = operation.requestBody as Record<string, any>;
   try {
     const restored = await sessions.request(session.sessionId, { resource: 'sleep', method: 'PATCH', id: parseRecordId(input.id).id, body: { end: input.before.end } });
@@ -736,7 +738,7 @@ async function restoreSplit(store: Store, sessions: Sessions, session: Session, 
   }
 }
 
-async function recoverSplit(store: Store, sessions: Sessions, session: Session, operation: Operation, now: Date): Promise<Record<string, unknown>> {
+async function recoverSplit(store: Store, sessions: Sessions, session: Session, operation: Operation, now: Date): Promise<OperationResult> {
   splitPermissions(store, session);
   const input = operation.requestBody as Record<string, any>, metadata = isRecord(operation.metadata) ? operation.metadata : {};
   const config = childConfig(store);
@@ -828,8 +830,8 @@ export function createRecords({ store, sessions, now = () => new Date(), require
     return 'replay' in result ? write() : result.value;
   }
   const activeChildSetups = new Set<string>();
-  const inFlight = new Map<string, Promise<Record<string, unknown>>>();
-  function withOpLock(id: string, task: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  const inFlight = new Map<string, Promise<OperationResult>>();
+  function withOpLock(id: string, task: () => Promise<OperationResult>): Promise<OperationResult> {
     const running = inFlight.get(id);
     if (running) return running;
     const promise = Promise.resolve().then(task).finally(() => {
@@ -846,7 +848,7 @@ export function createRecords({ store, sessions, now = () => new Date(), require
   function request(session: Session, input: Request): Promise<unknown> {
     return sessions.request(session.sessionId, input);
   }
-  async function operationUnchecked(session: Session, id: string, owner = session.adult): Promise<Record<string, unknown>> {
+  async function operationUnchecked(session: Session, id: string, owner = session.adult): Promise<OperationResult> {
     const saved = store.getOperation(id);
     const childOperation = saved?.resource === 'children';
     const unresolved = saved && ['pending', 'finishing'].includes(saved.state);
@@ -1033,7 +1035,7 @@ export function createRecords({ store, sessions, now = () => new Date(), require
   }
 
   // `owner` is set only by the timer service, which saves a stop for the adult who made it; it is never read from the request.
-  async function createEvent(session: Session, payload: Payload, owner = session.adult) {
+  async function createEvent(session: Session, payload: Payload, owner = session.adult): Promise<OperationResult> {
     const operationId = requireOperationId(payload.operationId), event = payload.event;
     if (!isRecord(event)) throw new HttpError(400, 'Enter an event.');
     const config = childConfig(store);
@@ -1082,7 +1084,7 @@ export function createRecords({ store, sessions, now = () => new Date(), require
       if ((!mapped.local && !overlapEdit) || (mapped.writes.length && !overlapEdit)) throw new HttpError(409, 'This event cannot be changed into that type.');
       const overlap = overlapEdit ? overlapEntryFromWrite(mapped.writes[0], current, by, key) : null;
       const newEntry = (mapped.local?.details.entry as Record<string, unknown> | undefined) || overlap?.entry;
-      const entry = { ...(newEntry || {}), id, by };
+      const entry: Record<string, unknown> = { ...(newEntry || {}), id, by };
       if (currentLocal.kind === 'feeding-overlap' && isRecord(details.entry) && details.entry.sid) entry.sid = details.entry.sid;
       const occurredAt = mapped.local?.occurredAt || overlap?.occurredAt || eventTimestamp(event, current);
       const requestBody = { id, event, entry, before: details.entry, childId, kind: currentLocal.kind === 'feeding-overlap' ? currentLocal.kind : mapped.local?.kind || currentLocal.kind, occurredAt, by };
@@ -1165,7 +1167,7 @@ export function createRecords({ store, sessions, now = () => new Date(), require
     return withOpLock(operationId, () => sendSplit(session, record.operation));
   }
 
-  async function sendSplit(session: Session, operation: Operation): Promise<Record<string, unknown>> {
+  async function sendSplit(session: Session, operation: Operation): Promise<OperationResult> {
     const input = operation.requestBody as Record<string, any>;
     let shortened = false;
     try {
@@ -1254,7 +1256,7 @@ export function createRecords({ store, sessions, now = () => new Date(), require
     });
   }
 
-  async function saveMapped(session: Session, operationId: string, mapped: MappedEvent, event: Record<string, unknown>, childId: number, current: Date) {
+  async function saveMapped(session: Session, operationId: string, mapped: MappedEvent, event: Record<string, unknown>, childId: number, current: Date): Promise<OperationResult> {
     const by = operationBy(store.getOperation(operationId)!, session.adult);
     const ids: string[] = [];
     for (let index = 0; index < mapped.writes.length; index++) {
@@ -1292,7 +1294,7 @@ export function createRecords({ store, sessions, now = () => new Date(), require
     return keepOverlapLocal(store, operationId, by, write, event, childId, current);
   }
 
-  function operation(session: Session, id: string, owner = session.adult): Promise<Record<string, unknown>> {
+  function operation(session: Session, id: string, owner = session.adult): Promise<OperationResult> {
     const saved = store.getOperation(id), target = isRecord(saved?.intent) ? saved.intent.target : null;
     return typeof target === 'string' ? withEntryLock(store, target, () => operationUnchecked(session, id, owner)) : operationUnchecked(session, id, owner);
   }

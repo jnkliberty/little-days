@@ -137,6 +137,7 @@ export function createAI({store, records, env: given = process.env, fetch: reque
     const entryIds = new Set(entries.map(entry=>entry.id));
     if (groupedEntries.length > 600 || entries.length > 500) throw new HttpError(413, message('There are too many records for this question.', 'Hay demasiados registros para esta pregunta.'));
     await import('../web/development.js');
+    await import('../web/care-math.js');
     await import('../web/insights.js');
     const development = (globalThis as any).LITTLE_DAYS_DEVELOPMENT;
     const mayReadChild = state.permissions.resources.children?.view === true;
@@ -151,7 +152,7 @@ export function createAI({store, records, env: given = process.env, fetch: reque
         if (fact.kind === 'source' && offset !== 0) continue;
         if ((fact.evidence || []).some((item:any)=>item.kind === 'record' && !entryIds.has(item.id))) continue;
         if (fact.kind !== 'source' && fact.id.endsWith(shift(today,-7))) continue;
-        factsById.set(fact.id, {...fact, body: fact.kind === 'source' ? fact.body : fact.body.replace(spanish ? /\b(hoy|ayer)\b/ : /\b(today|yesterday)\b/, word => word === 'hoy' || word === 'today' ? date : shift(date, -1))});
+        factsById.set(fact.id, {...fact, body: fact.kind === 'source' ? fact.body : fact.body.replace(spanish ? /\b(hoy|ayer)\b/ : /\b(today|yesterday)\b/, (word:string) => word === 'hoy' || word === 'today' ? date : shift(date, -1))});
       }
     }
     const facts = [...factsById.values()];

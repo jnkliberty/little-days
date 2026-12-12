@@ -23,6 +23,8 @@ function articlePassage(data:string,title:string) {
 const properties = {topic:{type:'string'},title:{type:'array',items:{type:'string'}},body:{type:'array',items:{type:'string'}},source_id:{type:'string'},quote:{type:'string'}};
 const schema = {type:'object',properties:{cards:{type:'array',items:{type:'object',properties,required:Object.keys(properties),additionalProperties:false}}},required:['cards'],additionalProperties:false};
 type Options = {store:Store;env:NodeJS.ProcessEnv;available:boolean;fetch:typeof fetch;now:()=>Date;wait?:number};
+type Batch = {date:string;cards:{topic:string[];body:string[]}[]};
+type SavedDevelopment = {batches?:Batch[];failedDate?:string;failedAt?:number};
 
 export function createDevelopment({store,env,available,fetch:request,now,wait=3000}:Options) {
   const pending = new Map<string,Promise<any>>();
@@ -36,7 +38,7 @@ export function createDevelopment({store,env,available,fetch:request,now,wait=30
   function read(state:any) {
     const child=identity(state);
     if (!child) return [];
-    const saved=store.getSetting('app',child.key) as any;
+    const saved=store.getSetting('app',child.key) as SavedDevelopment|null;
     return saved?.batches?.find(batch=>batch.date===child.date)?.cards || [];
   }
   // The stored cards of the 6 days before today, newest day first. No AI call. Each card keeps its own `date`,
@@ -45,7 +47,7 @@ export function createDevelopment({store,env,available,fetch:request,now,wait=30
   function earlier(state:any,date:string) {
     const child=identity(state);
     if (!child) return [];
-    const saved=store.getSetting('app',child.key) as any,from=new Date(Date.parse(date)-6*86400000).toISOString().slice(0,10);
+    const saved=store.getSetting('app',child.key) as SavedDevelopment|null,from=new Date(Date.parse(date)-6*86400000).toISOString().slice(0,10);
     return (saved?.batches || []).filter(batch=>typeof batch?.date==='string'&&batch.date<date&&batch.date>=from&&Array.isArray(batch.cards))
       .sort((a,b)=>b.date.localeCompare(a.date)).flatMap(batch=>batch.cards);
   }
@@ -68,12 +70,12 @@ export function createDevelopment({store,env,available,fetch:request,now,wait=30
     if (!available) return empty;
     const id=child.key+':'+date;
     if (pending.has(id)) return pending.get(id);
-    const saved=store.getSetting('app',child.key) as any;
-    if (saved?.failedDate===date && now().getTime()-saved.failedAt<15*60000) return empty;
+    const saved=store.getSetting('app',child.key) as SavedDevelopment|null;
+    if (saved?.failedDate===date && saved.failedAt!==undefined && now().getTime()-saved.failedAt<15*60000) return empty;
     const work=produce(child,saved).catch(error=>{
       // Our own checks throw plain Errors with short fixed messages; any other error (parse, network) is logged by name only, since its message can quote the reply.
       process.stderr.write('daily development failed: '+(error?.name==='Error'?error.message:error?.name||typeof error)+'\n');
-      const current=store.getSetting('app',child.key) as any;
+      const current=store.getSetting('app',child.key) as SavedDevelopment|null;
       const cached=current?.batches?.find(batch=>batch.date===date);
       if(cached)return {date,status:'ready',cards:cached.cards};
       store.putSetting('app',child.key,{batches:current?.batches || [],failedDate:date,failedAt:now().getTime()});
@@ -91,7 +93,7 @@ export function createDevelopment({store,env,available,fetch:request,now,wait=30
     if(!object(payload)||payload.stop_reason!=='end_turn'||!Array.isArray(payload.content))throw new Error('incomplete');
     return payload.content;
   }
-  async function produce(child:{key:string;date:string;ageDays:number},saved:any) {
+  async function produce(child:{key:string;date:string;ageDays:number},saved:SavedDevelopment|null) {
     const batches=(saved?.batches || []).filter(batch=>batch.date<child.date).slice(-30);
     const history=batches.flatMap(batch=>batch.cards.map(card=>({topic:card.topic[0],claim:card.body[0]})));
     const recent=[...history];
@@ -131,7 +133,7 @@ export function createDevelopment({store,env,available,fetch:request,now,wait=30
       return {id:`daily-${child.date}-${index+1}`,date:child.date,topic:[card.topic,card.topic],title:card.title,body:card.body,source:[source.title,source.title],url:source.url,sourceDate:'Retrieved '+child.date,passage:card.quote};
     });
     // Another gateway can finish first; keep the first persisted batch for this child and day.
-    const current=store.getSetting('app',child.key) as any;
+    const current=store.getSetting('app',child.key) as SavedDevelopment|null;
     const existing=current?.batches?.find(batch=>batch.date===child.date);
     if(existing)return {date:child.date,status:'ready',cards:existing.cards};
     const merged=[...(current?.batches || []),{date:child.date,cards}].sort((a,b)=>a.date.localeCompare(b.date)).slice(-31);
