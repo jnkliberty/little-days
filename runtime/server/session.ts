@@ -3,6 +3,10 @@ import type { BabyBuddyIdentity, BabyBuddyRequest, BabyBuddySession } from './ba
 import type { Store } from './store.ts';
 import { hashSecret } from './store.ts';
 import { passcodeIsSet, verifyPasscode } from './passcode.ts';
+type LocalSource = {
+  accounts(): BabyBuddyIdentity[];
+  read(userId: number, request: BabyBuddyRequest): unknown;
+};
 type BabyBuddyClient = {
   login(username: string, password: string): Promise<BabyBuddySession>;
   request(session: BabyBuddySession, request: BabyBuddyRequest): Promise<unknown>;
@@ -47,13 +51,19 @@ function equalDigest(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = DEFAULT_TTL_MS, now = () => Date.now() }: { store: Store; babyBuddy: BabyBuddyClient; accounts?: {username: string; password: string}[]; ttlMs?: number; now?: () => number }) {
+export function createSessionService({ store, babyBuddy, local, accounts = [], ttlMs = DEFAULT_TTL_MS, now = () => Date.now() }: { store: Store; babyBuddy?: BabyBuddyClient; local?: LocalSource; accounts?: {username: string; password: string}[]; ttlMs?: number; now?: () => number }) {
   if (!Number.isSafeInteger(ttlMs) || ttlMs < 60_000) throw new Error('Invalid session lifetime');
   // Memory only, keyed by the session ID hash, so a restart loses both. The store keeps only hashes.
   const upstreams = new Map<string, Upstream>();
   const csrfTokens = new Map<string, string>();
   const loginCsrf = new Map<string, number>();
-  const configuredPeople = accounts.map(account => account.username);
+  if (Boolean(local) === Boolean(babyBuddy)) throw new Error('Choose one account provider.');
+  const configuredPeople = (local?.accounts() ?? accounts).map(account => account.username);
+  function remote() {
+    if (!babyBuddy) throw new Error('Remote accounts are disabled.');
+    return babyBuddy;
+  }
+  if (configuredPeople.length) store.deleteRemovedSessions(configuredPeople);
 
   function forget(key: string): Upstream | undefined {
     const current = upstreams.get(key);
@@ -73,40 +83,52 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
     return token;
   }
 
-  async function login(username: string, password: string, token: string): Promise<PublicSession> {
+  function consumeToken(token: string): void {
     pruneLoginCsrf();
-    const tokenHash = hashSecret(token);
-    const expiry = loginCsrf.get(tokenHash);
-    if (!expiry || expiry <= now()) throw new Error('Invalid CSRF token');
-    loginCsrf.delete(tokenHash);
-    let upstream: BabyBuddySession;
-    try { upstream = await babyBuddy.login(username, password); }
-    catch (error) { throw Object.assign(new Error('Baby Buddy login failed'), { locked: (error as {locked?: boolean})?.locked === true }); }
+    const key = hashSecret(token);
+    if ((loginCsrf.get(key) ?? 0) <= now()) throw new Error('Invalid CSRF token');
+    loginCsrf.delete(key);
+  }
+
+  function issueSession(adult: string, userId: number, upstream?: BabyBuddySession): PublicSession {
     const sessionId = randomBytes(32).toString('base64url');
     const csrfToken = randomBytes(32).toString('base64url');
-    const adult = upstream.username;
-    const expiresAt = now() + ttlMs;
-    try {
-      store.createSession({ sessionId, csrfToken, adult, babyBuddyUserId: upstream.userId, expiresAt });
-      const key = hashSecret(sessionId);
-      upstreams.set(key, { session: upstream, usedAt: now() });
-      csrfTokens.set(key, csrfToken);
-    } catch {
-      await babyBuddy.logout(upstream);
+    store.createSession({sessionId, csrfToken, adult, babyBuddyUserId:userId, expiresAt:now() + ttlMs});
+    const key = hashSecret(sessionId);
+    if (upstream) upstreams.set(key, {session:upstream, usedAt:now()});
+    csrfTokens.set(key, csrfToken);
+    return {sessionId, csrfToken, adult};
+  }
+
+  async function login(username: string, password: string, token: string): Promise<PublicSession> {
+    consumeToken(token);
+    let upstream: BabyBuddySession;
+    try { upstream = await remote().login(username, password); }
+    catch (error) { throw Object.assign(new Error('Baby Buddy login failed'), { locked: (error as {locked?: boolean})?.locked === true }); }
+    try { return issueSession(upstream.username, upstream.userId, upstream); }
+    catch {
+      await remote().logout(upstream);
       throw new Error('Unable to create app session');
     }
-    return { sessionId, csrfToken, adult };
   }
 
   async function select(username: string, token: string, currentSessionId = ''): Promise<PublicSession> {
-    const account = accounts.find(item => item.username === username);
-    if (!account) throw new Error('Unknown household member');
     const old = currentSessionId ? requireCsrf(currentSessionId, token) : null;
-    const session = await login(account.username, account.password, old ? issueLoginCsrf() : token);
+    let session: PublicSession;
+    if (local) {
+      const account = local.accounts().find(item => item.username === username);
+      if (!account) throw new Error('Unknown household member');
+      if (!old) consumeToken(token);
+      session = issueSession(username, account.id);
+    } else {
+      const account = accounts.find(item => item.username === username);
+      if (!account) throw new Error('Unknown household member');
+      session = await login(account.username, account.password, old ? issueLoginCsrf() : token);
+    }
     if (old) {
       const current = forget(hashSecret(currentSessionId));
       store.deleteSession(currentSessionId);
-      if (current) await babyBuddy.logout(current.session).catch(() => {});
+      if (current) await remote().logout(current.session).catch(() => {});
     }
     return session;
   }
@@ -115,7 +137,8 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
     if (!/^[A-Za-z0-9_-]{40,60}$/.test(sessionId)) return null;
     const record = store.getSession(sessionId);
     const key = hashSecret(sessionId);
-    if (!record || record.expiresAt <= now()) {
+    if (!record || record.expiresAt <= now() || (configuredPeople.length && !configuredPeople.includes(record.adult))
+        || (local && !local.accounts().some(a => a.id === record.babyBuddyUserId && a.username === record.adult))) {
       forget(key);
       store.deleteSession(sessionId);
       return null;
@@ -159,7 +182,7 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
     }
     const account = accounts.find(item => item.username === record.adult);
     if (!account) throw new Error('Session expired');
-    const upstream = await babyBuddy.login(account.username, account.password).catch((error: { rejected?: boolean; locked?: boolean }) => {
+    const upstream = await remote().login(account.username, account.password).catch((error: { rejected?: boolean; locked?: boolean }) => {
       // Baby Buddy refused the stored password or locked the account. End this sign-in, so the phone shows the name
       // picker and no automatic login tries the refused password again on every poll (django-axes counts each one).
       if (error?.rejected || error?.locked) { forget(key); store.deleteSession(sessionId); throw new Error('Session expired'); }
@@ -168,26 +191,31 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
     // Another Baby Buddy user under the same name, or a sign-out during the login, gets no login.
     const same = upstream.userId === record.babyBuddyUserId && upstream.username === record.adult;
     if (!same || !store.getSession(sessionId)) {
-      await babyBuddy.logout(upstream).catch(() => {});
+      await remote().logout(upstream).catch(() => {});
       throw new Error(same ? 'Session expired' : 'Baby Buddy identity changed');
     }
     upstreams.set(key, { session: upstream, usedAt: at });
-    if (current) void babyBuddy.logout(current.session).catch(() => {});
+    if (current) void remote().logout(current.session).catch(() => {});
     return upstream;
   }
 
   // Baby Buddy's profile answers 401, 403 or a redirect to its login page for a login that it has ended.
   // A timeout or a server error says nothing about the login.
   async function loginEnded(upstream: BabyBuddySession): Promise<boolean> {
-    try { await babyBuddy.identity(upstream); return false; }
+    try { await remote().identity(upstream); return false; }
     catch (error) { const status = Number((error as { status?: number })?.status) || 0; return status === 401 || status === 403 || (status >= 300 && status < 400); }
   }
 
   async function request(sessionId: string, request: BabyBuddyRequest): Promise<unknown> {
+    if (local) {
+      const record = get(sessionId) && store.getSession(sessionId);
+      if (!record) throw Object.assign(new Error('Session expired'), {status:401});
+      return local.read(record.babyBuddyUserId, request);
+    }
     // CSRF is checked where phone writes enter (app.ts). Callers pass the server's own copy, which a restart loses,
     // and GET polls that finish a save also write, so the copy is not checked a second time here.
     const upstream = await upstreamFor(sessionId);
-    try { return await babyBuddy.request(upstream, request); }
+    try { return await remote().request(upstream, request); }
     catch (error) {
       // Baby Buddy answers 403 for a login that it ended itself (a password change, a cleared session table). When its
       // profile check says the same, sign in again and send the request once more: Baby Buddy applied nothing it refused.
@@ -195,23 +223,33 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
       if ((error as { status?: number })?.status !== 403 || !(await loginEnded(upstream))) throw error;
       const key = hashSecret(sessionId);
       if (upstreams.get(key)?.session === upstream) upstreams.delete(key);
-      return babyBuddy.request(await upstreamFor(sessionId), request);
+      return remote().request(await upstreamFor(sessionId), request);
     }
   }
 
   async function identity(sessionId: string): Promise<BabyBuddyIdentity> {
+    if (local) {
+      const record = get(sessionId) && store.getSession(sessionId);
+      if (!record) throw new Error('Session expired');
+      return {id:record.babyBuddyUserId, username:record.adult};
+    }
     const upstream = await upstreamFor(sessionId), record = store.getSession(sessionId);
-    const identity = await babyBuddy.identity(upstream);
+    const identity = await remote().identity(upstream);
     if (!record || identity.id !== record.babyBuddyUserId || identity.username !== record.adult) throw new Error('Baby Buddy identity changed');
     return identity;
   }
 
   async function identityForUser(userId: number): Promise<BabyBuddyIdentity> {
+    if (local) {
+      const account = local.accounts().find(a => a.id === userId);
+      if (!account || !store.listLiveSessionsForUser(userId, now()).some(s => s.adult === account.username)) throw new Error('Session expired');
+      return account;
+    }
     for (const key of store.liveSessionHashesForUser(userId, now())) {
       const current = upstreams.get(key);
       // Only a cached login that Baby Buddy still keeps; after a restart the parent's next request makes a new one.
       if (!current || now() - current.usedAt >= UPSTREAM_IDLE_MS) continue;
-      const identity = await babyBuddy.identity(current.session);
+      const identity = await remote().identity(current.session);
       // The check reached Baby Buddy, which refreshes its login on use, so it counts as use.
       if (identity.id === userId) { current.usedAt = now(); return identity; }
     }
@@ -219,6 +257,10 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
   }
 
   async function requestForActiveUser(userId: number, req: BabyBuddyRequest, nowMs = now()): Promise<unknown> {
+    if (local) {
+      await identityForUser(userId);
+      return local.read(userId, req);
+    }
     const live = store.listLiveSessionsForUser(userId, nowMs);
     const activeRow = live.find(row => accounts.some(account => account.username === row.adult));
     if (!activeRow) throw Object.assign(new Error('Session expired'), { status: 401 });
@@ -231,26 +273,26 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
         return { key: cached.key, upstream: cached.entry.session };
       }
       let upstream: BabyBuddySession;
-      try { upstream = await babyBuddy.login(account.username, account.password); }
+      try { upstream = await remote().login(account.username, account.password); }
       catch (error) {
         const authErr = error as { rejected?: boolean; locked?: boolean };
         if (authErr?.rejected || authErr?.locked) throw Object.assign(new Error('Baby Buddy login failed'), { status: 401 });
         throw error;
       }
       if (upstream.userId !== userId || upstream.username !== account.username) {
-        await babyBuddy.logout(upstream).catch(() => {});
+        await remote().logout(upstream).catch(() => {});
         throw Object.assign(new Error('Baby Buddy identity changed'), { status: 401 });
       }
       upstreams.set(activeRow.idHash, { session: upstream, usedAt: nowMs });
       return { key: activeRow.idHash, upstream };
     };
     const first = await getUpstream(true);
-    try { return await babyBuddy.request(first.upstream, req); }
+    try { return await remote().request(first.upstream, req); }
     catch (error) {
       if ((error as { status?: number })?.status !== 403 || !(await loginEnded(first.upstream))) throw error;
       if (upstreams.get(first.key)?.session === first.upstream) upstreams.delete(first.key);
       const retry = await getUpstream(false);
-      return babyBuddy.request(retry.upstream, req);
+      return remote().request(retry.upstream, req);
     }
   }
 
@@ -258,7 +300,7 @@ export function createSessionService({ store, babyBuddy, accounts = [], ttlMs = 
     requireCsrf(sessionId, csrfToken);
     const current = forget(hashSecret(sessionId));
     store.deleteSession(sessionId);
-    if (current) await babyBuddy.logout(current.session);
+    if (current) await remote().logout(current.session);
   }
 
   // Display names for the adults that have a label (the household file); the saved data keeps the account names.

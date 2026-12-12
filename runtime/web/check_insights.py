@@ -235,6 +235,8 @@ def audit_blank(r):
     r.check('Send is hidden until the field has text', page.locator('[data-ai-send]').is_hidden())
     field.fill('How is sleep <today>?')
     send = page.locator('[data-ai-send]')
+    # The entrance starts at 92% scale. Measure the tap target after the transform settles.
+    send.evaluate('button => Promise.all(button.getAnimations().map(animation => animation.finished))')
     r.check('Send shows at 48 px once the field has text', send.is_visible() and round(send.bounding_box()['height']) == 48 and round(send.bounding_box()['width']) == 48)
     field.fill('')
     r.check('empty question cannot submit', send.is_hidden() and page.locator('.chat-answer').count() == 0)

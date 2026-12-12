@@ -10,6 +10,7 @@ LICENSE
 NOTICE
 SECURITY.md
 compose.yaml
+compose.sqlite.yaml
 Caddyfile
 .env.example
 .gitignore
@@ -26,6 +27,10 @@ deploy/household.example.json
 deploy/test_bootstrap_household.py
 deploy/test_child_tools.py
 deploy/test_install.py
+deploy/import_sqlite.py
+deploy/test_import_sqlite.py
+deploy/reconcile_sqlite.py
+deploy/test_reconcile_sqlite.py
 runtime/.dockerignore
 runtime/.gitignore
 runtime/Dockerfile

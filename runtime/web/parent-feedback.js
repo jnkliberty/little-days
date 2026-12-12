@@ -116,7 +116,7 @@ function offerSleepConfirmation(result,label,context) {
   render();
 }
 function interruptedSleepAttention(result,label,context) {
-  if(result.eventSaved&&result.status==='failed'){
+  if(result.eventSaved&&(result.status==='failed'||result.sleepNeedsAttention)){
     finalOperation({...result,status:'saved'},()=>result.error||ft('sleepIncomplete'),context);
     void LittleDaysAPI.state().then(state=>{applyServerData(state);render();}).catch(()=>{});
     return true;

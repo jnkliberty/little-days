@@ -26,6 +26,7 @@ const LittleDaysBunny = (() => {
     const bunnies = live();
     if (!allowed() || !bunnies.length) return;
     const bunny = bunnies[Math.floor(Math.random() * bunnies.length)];
+    if (bunny.getAnimations({subtree: true}).some(a => a.id === 'bunny-tap' && a.playState === 'running')) return;
     play(bunny.querySelector('.bunny-ear-r'), [{transform: 'rotate(0deg)'}, {transform: 'rotate(-9deg)'}, {transform: 'rotate(2deg)'}, {transform: 'rotate(0deg)'}], {duration: 280}, 'bunny-twitch');
   }
 
@@ -58,7 +59,7 @@ const LittleDaysBunny = (() => {
   }
 
   const observer = new IntersectionObserver(entries => {
-    entries.forEach(entry => entry.target.classList.toggle('is-visible', entry.isIntersecting && entry.target.isConnected));
+    entries.forEach(entry => entry.target.classList.toggle('is-visible', entry.isIntersecting && entry.target.isConnected && !entry.target.closest('[inert]')));
     sync();
     if (pendingReactUntil && performance.now() <= pendingReactUntil && live().length) react();
     else if (pendingReactUntil && performance.now() > pendingReactUntil) pendingReactUntil = 0;

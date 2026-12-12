@@ -174,7 +174,7 @@ def audit_sleep_stop_permission(page):
     page.evaluate("""() => { S.permissions.resources.timers={view:true,add:true,change:true,delete:false}; S.permissions.canStopOtherAdultsTimers=false; S.sleepRun={by:'Wren',startedAt:new Date().toISOString()}; render(); }""")
     page.locator('.tile[data-act="open-sleep"]').click()
     check("another adult's active sleep timer stays visible with stop disabled", page.locator("[data-sheet] .run").count()==1 and page.locator("[data-sheet] [data-act=stop-sleep]:disabled").count()==1)
-    page.get_by_role("button", name="Cancel", exact=True).click()
+    page.get_by_role("button", name="Home", exact=True).click()
     page.evaluate("""() => { S.permissions.resources.timers={view:true,add:true,change:true,delete:true}; S.permissions.canStopOtherAdultsTimers=true; S.sleepRun=null; render(); }""")
 
 
@@ -409,8 +409,16 @@ def audit_settings_content(page):
         route.fulfill(json={'status': 'saved', 'id': 'duty:test'})
     page.route('**/api/duty', save_duty)
     for lang, hint in [('en', 'Choose a different adult to save.'), ('es', 'Elija a otra persona adulta para guardar.')]:
-        page.evaluate("lang=>{S.lang=lang;S.duty='Rowan';act('duty');render()}", lang)
+        page.evaluate("lang=>{S.lang=lang;S.duty='';S.dutyVersion='initial';act('duty');render()}", lang)
         save = page.locator('[data-sheet] [data-act="save"]')
+        initial = 'Choose an adult to save.' if lang == 'en' else 'Elija a una persona adulta para guardar.'
+        check(f'Duty {lang}: first claim asks for an adult', save.is_disabled() and page.locator('[data-save-hint]').inner_text() == initial)
+        page.locator('[data-act="dwho"][data-arg="Rowan"]').click()
+        save.click()
+        page.wait_for_function("!S.busy && S.sheet?.kind !== 'duty'")
+        check(f'Duty {lang}: first claim saves the current adult and assignment version',
+              duty_writes[-1]['who'] == 'Rowan' and duty_writes[-1]['expectedDutyVersion'] == 'initial')
+        page.evaluate("lang=>{S.lang=lang;S.duty='Rowan';act('duty');render()}", lang)
         check(f'Duty {lang}: current adult starts disabled', save.is_disabled())
         page.locator('[data-sheet] textarea').fill('Bottle at 2 am')
         check(f'Duty {lang}: an optional note keeps the current adult disabled', save.is_disabled())

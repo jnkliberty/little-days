@@ -226,14 +226,15 @@ test('while no passcode is set, every API route except health answers 503 and an
   } finally { await h.close(); }
 });
 
-test('the compose files trust the proxy address for the passcode count', () => {
-  // The public file always exists. The family file exists only in the private repository.
-  const files = ['../../compose.yaml', '../../deploy/compose.yaml'].map(path => new URL(path, import.meta.url)).filter((url, index) => index === 0 || existsSync(url));
-  assert.ok(files.length >= 1);
-  for (const url of files) {
-    const compose = readFileSync(url, 'utf8');
-    assert.match(compose, /^\s+LITTLE_DAYS_TRUST_PROXY: "true"\s*$/m);
-    assert.match(compose, /X-Forwarded-For/);
+test('only the installation behind a single trusted proxy accepts forwarded client addresses', () => {
+  const publicFile = readFileSync(new URL('../../compose.yaml', import.meta.url),'utf8');
+  assert.match(publicFile, /^\s+LITTLE_DAYS_TRUST_PROXY: "true"\s*$/m);
+  assert.match(publicFile, /X-Forwarded-For/);
+  const family = new URL('../../deploy/compose.yaml', import.meta.url);
+  if (existsSync(family)) {
+    const privateFile = readFileSync(family,'utf8');
+    assert.match(privateFile, /^\s+LITTLE_DAYS_TRUST_PROXY: "false"\s*$/m);
+    assert.doesNotMatch(privateFile, /^\s+LITTLE_DAYS_TRUST_PROXY: "true"\s*$/m);
   }
 });
 

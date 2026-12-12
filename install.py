@@ -2,7 +2,7 @@
 """Install Little Days on one computer with Docker. Run it from this folder: python3 install.py
 
 It asks for the adults (a name and a role each), a household passcode, the child, the app address, and the
-time zone. Then it runs 8 steps in order and stops at the first failure. Answers can also come from standard
+time zone. Use --dry-run to check Docker and the SQLite setup without writing files. Answers can also come from standard
 input, one line each, in the order they are asked (see sample/answers.txt).
 """
 import getpass
@@ -23,9 +23,8 @@ from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
-CONFIG = DATA / "babybuddy"
+COMPOSE_FILE = "compose.sqlite.yaml"
 USERNAME = re.compile(r"^[A-Za-z0-9._@+-]{1,150}$")
-RECEIPT_NEEDS = ("Baby Buddy numeric unit readback", "CSV values escaped and present")
 GATEWAY_URL = "http://127.0.0.1:18084"
 
 
@@ -125,6 +124,7 @@ def env_text(origin: str, zone: str, uid: int, gid: int) -> str:
     host, port = origin_parts(origin)
     return (
         "# Written by install.py. Add the AI settings here to turn AI on; see README.md.\n"
+        f"COMPOSE_FILE={COMPOSE_FILE}\n"
         f"LITTLE_DAYS_ORIGIN={origin}\n"
         f"LITTLE_DAYS_HOST={host}\n"
         f"LITTLE_DAYS_HTTPS_PORT={port}\n"
@@ -135,20 +135,6 @@ def env_text(origin: str, zone: str, uid: int, gid: int) -> str:
     )
 
 
-def timer_flags(adults: list[dict]) -> list[str]:
-    """Baby Buddy lets only an account with the delete-timer permission stop or switch a timer. Owners get it."""
-    return [item for adult in adults if adult["role"] == "owner" for item in ("--timer-stop-adult", adult["username"])]
-
-
-def expect_accounts(report: str, expected: int) -> None:
-    try:
-        changes = json.loads(report.strip().splitlines()[-1])["accountChanges"]
-    except (ValueError, KeyError, IndexError, TypeError):
-        raise StepError("household dry run", "the report could not be read") from None
-    if changes != expected:
-        raise StepError("household dry run", f"expected {expected} new accounts and found {changes}")
-
-
 def run_steps(steps) -> None:
     total = len(steps)
     for number, (title, action) in enumerate(steps, 1):
@@ -156,9 +142,10 @@ def run_steps(steps) -> None:
         action()
 
 
-def compose(*args: str, stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(["docker", "compose", *args], cwd=ROOT, input=stdin, capture_output=True, text=True)
-    if check and result.returncode != 0:
+def compose(*args: str, stdin: str | None = None, origin: str | None = None) -> subprocess.CompletedProcess:
+    env = {**os.environ, "LITTLE_DAYS_ORIGIN": origin} if origin else None
+    result = subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, *args], cwd=ROOT, env=env, input=stdin, capture_output=True, text=True)
+    if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip().splitlines()[-6:]
         raise StepError(" ".join(args[:3]), "failed. " + " | ".join(tail))
     return result
@@ -231,77 +218,43 @@ def create_child(origin: str, owner: str, passcode: str, name: str, birth: str) 
     saved, _ = gateway_request("/api/children", origin, "POST", {"operationId": str(uuid.uuid4()), "firstName": name, "birthDate": birth}, cookie=cookie, csrf=login["csrf"])
     if saved.get("status") != "saved":
         raise StepError("child setup", "the child was not saved")
+    state, _ = gateway_request("/api/state", origin, cookie=cookie)
+    child = state.get("child") or {}
+    if child.get("name") != name or child.get("birthDate") != birth:
+        raise StepError("child setup", "the saved child did not match your answers")
+
+
+def check_new_install() -> None:
+    if os.path.lexists(ROOT / ".env") or os.path.lexists(DATA):
+        raise SystemExit("This folder already has an install (.env or data/). Keep it intact and use a new folder.")
 
 
 def prepare_files(answers: dict) -> None:
-    if (ROOT / ".env").exists() or CONFIG.exists():
-        raise SystemExit("This folder already has an install (.env or data/). To start over, run: docker compose down, then delete .env and data/.")
-    CONFIG.mkdir(parents=True)
-    (DATA / "gateway").mkdir()
-    (CONFIG / "household.json").write_text(household_text(answers["adults"]), encoding="utf-8")
+    check_new_install()
+    DATA.mkdir(mode=0o700)
+    (DATA / "gateway").mkdir(mode=0o700)
     fd = os.open(ROOT / ".env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(env_text(answers["origin"], answers["zone"], os.getuid(), os.getgid()))
 
 
-def step_start_baby_buddy() -> None:
-    compose("up", "-d", "--wait", "--wait-timeout", "600", "babybuddy")
-
-
-def step_lock_default_admin() -> None:
-    compose("exec", "-T", "babybuddy", "python", "/deploy/admin_lockdown.py", "--dry-run")
-    compose("exec", "-T", "babybuddy", "python", "/deploy/admin_lockdown.py")
-    probe = ("import urllib.request,urllib.error,base64\n"
-             "r=urllib.request.Request('http://127.0.0.1:8000/api/children/',headers={'Authorization':'Basic '+base64.b64encode(b'admin:admin').decode()})\n"
-             "try:\n    urllib.request.urlopen(r); print('OPEN')\n"
-             "except urllib.error.HTTPError as e:\n    print('DENIED' if e.code in (401,403) else 'OTHER')\n")
-    if compose("exec", "-T", "babybuddy", "python", "-c", probe).stdout.strip() != "DENIED":
-        raise StepError("default admin", "the default administrator account can still sign in")
+def build_and_prepare(answers: dict) -> None:
+    check_new_install()
+    if compose("ps", "--all", "--quiet", origin=answers["origin"]).stdout.strip():
+        raise SystemExit("This Docker project already has containers. Check the existing folder. To retire a test install, run docker compose down there.")
+    print("Building the app image. The first run downloads images and can take a few minutes.", flush=True)
+    compose("build", "gateway", origin=answers["origin"])
+    prepare_files(answers)
 
 
 def step_create_accounts(adults: list[dict]) -> None:
-    flags = timer_flags(adults)
-    dry = compose("exec", "-T", "babybuddy", "python", "/deploy/bootstrap_household.py", "--dry-run", *flags)
-    expect_accounts(dry.stdout, len(adults))
-    compose("exec", "-T", "babybuddy", "python", "/deploy/bootstrap_household.py", "--apply", *flags)
-    own = f"{os.getuid()}:{os.getgid()}"
-    compose("exec", "-T", "babybuddy", "sh", "-c", f"chown {own} /config/little-days-household-access.json /config/little-days-household-identities.json /config/household.json")
-
-
-def gateway_run(*args: str, stdin: str | None = None, mounts: tuple[str, ...] = ()) -> subprocess.CompletedProcess:
-    flags = [item for mount in mounts for item in ("-v", mount)]
-    return compose("run", "--rm", "--no-deps", "-T", *flags, "gateway", *args, stdin=stdin)
+    household = household_text(adults)
+    for mode in ("--dry-run", "--apply"):
+        compose("run", "--rm", "--no-deps", "-T", "gateway", "node", "server/init-local.ts", mode, stdin=household)
 
 
 def step_set_passcode(passcode: str) -> None:
-    gateway_run("node", "server/passcode.ts", stdin=passcode)
-
-
-def step_receipt_checks() -> None:
-    receipt = CONFIG / "receipt.json"
-    receipt.write_text("{}\n", encoding="utf-8")
-    receipt.chmod(0o600)
-    config = str(CONFIG)
-    mounts = (f"{config}/little-days-household-access.json:/run/credentials.json:ro", f"{config}/little-days-household-identities.json:/run/identities.json:ro", f"{config}/household.json:/run/household.json:ro", f"{receipt}:/run/receipt.json")
-    smoke = subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", "-T", *[x for m in mounts for x in ("-v", m)], "-e", "BABYBUDDY_URL=http://babybuddy:8000", "gateway", "node", "test/live-smoke.ts",
-                            "--credentials-file", "/run/credentials.json", "--identity-file", "/run/identities.json", "--household-file", "/run/household.json", "--cleanup-summary", "/run/receipt.json", "--receipt-only"],
-                           cwd=ROOT, capture_output=True, text=True)
-    # The test child goes away whether the checks passed or failed.
-    removal = compose("exec", "-T", "babybuddy", "python", "/deploy/child_tools.py", "remove", stdin=receipt.read_text(encoding="utf-8"), check=False)
-    if removal.returncode != 0:
-        raise StepError("receipt checks", "the test child could not be removed: " + (removal.stderr or removal.stdout).strip()[-300:])
-    if smoke.returncode != 0:
-        raise StepError("receipt checks", "failed. " + (smoke.stderr or smoke.stdout).strip()[-300:])
-    passed = json.loads(receipt.read_text(encoding="utf-8")).get("passed", [])
-    if not all(name in passed for name in RECEIPT_NEEDS):
-        raise StepError("receipt checks", "the receipt lacks a required check")
-
-
-def step_configure() -> None:
-    config = str(CONFIG)
-    mounts = (f"{config}/little-days-household-identities.json:/run/identities.json:ro", f"{config}/receipt.json:/run/receipt.json:ro", f"{config}/household.json:/run/household.json:ro")
-    for mode in ("--dry-run", "--apply"):
-        gateway_run("node", "server/configure.ts", mode, "/run/identities.json", "/run/receipt.json", "/run/household.json", mounts=mounts)
+    compose("run", "--rm", "--no-deps", "-T", "gateway", "node", "server/passcode.ts", stdin=passcode)
 
 
 def step_start_gateway() -> None:
@@ -311,15 +264,16 @@ def step_start_gateway() -> None:
 def step_create_child(answers: dict, passcode: str) -> None:
     owner = next(adult["username"] for adult in answers["adults"] if adult["role"] == "owner")
     create_child(answers["origin"], owner, passcode, answers["child"], answers["birth"])
-    names = json.loads(compose("exec", "-T", "babybuddy", "python", "/deploy/child_tools.py", "list").stdout.strip().splitlines()[-1])
-    if names != [answers["child"]]:
-        raise StepError("child setup", "the child list does not hold only the child you typed")
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--dry-run"]:
+        compose("config", "--quiet", origin="https://localhost")
+        print("SQLite configuration passed. Setup would create a household, set its passcode, start the app and add a child.")
+        return 0
     if len(sys.argv) > 1:
         print(__doc__)
-        return 0
+        return 0 if sys.argv[1] in ("--help", "-h") else 2
     if subprocess.run(["docker", "compose", "version"], capture_output=True).returncode != 0:
         raise SystemExit("Docker with the compose plugin is required.")
     started = time.monotonic()
@@ -332,16 +286,10 @@ def main() -> int:
     answers["child"] = ask("Child's first name", check_child_name)
     answers["birth"] = ask("Child's birth date (YYYY-MM-DD)", check_birth_date)
     household_text(answers["adults"])
-    prepare_files(answers)
-    print("Building the app image. The first run downloads images and can take a few minutes.", flush=True)
-    compose("build", "gateway")
+    build_and_prepare(answers)
     run_steps([
-        ("start Baby Buddy and wait for its migrations", step_start_baby_buddy),
-        ("disable the default administrator account", step_lock_default_admin),
         ("create the adult accounts", lambda: step_create_accounts(answers["adults"])),
         ("set the household passcode", lambda: step_set_passcode(passcode)),
-        ("run the receipt checks and remove the test child", step_receipt_checks),
-        ("save the household settings", step_configure),
         ("start the app", step_start_gateway),
         ("add your child", lambda: step_create_child(answers, passcode)),
     ])

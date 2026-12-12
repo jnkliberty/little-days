@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -24,7 +25,7 @@ test('session logs in through Baby Buddy, hides upstream cookies, enforces CSRF 
       req.setEncoding('utf8');
       req.on('data', chunk => body += chunk);
       req.on('end', () => {
-        if (new URLSearchParams(body).get('password') !== 'private-password') {
+        if (new URLSearchParams(body).get('password') !== fixturePassword) {
           res.writeHead(200, { 'content-type': 'text/html' });
           res.end('<form>login failed</form>');
           return;
@@ -105,7 +106,7 @@ test('session logs in through Baby Buddy, hides upstream cookies, enforces CSRF 
   const dbPath = join(dir, 'sidecar.sqlite');
   const store = openStore(dbPath);
   const babyBuddy = createBabyBuddyClient({ baseUrl: `http://127.0.0.1:${address.port}` });
-  const sessions = createSessionService({ store, babyBuddy, accounts: [{username: 'Sage', password: 'private-password'}] });
+  const sessions = createSessionService({ store, babyBuddy, accounts: [{username: 'Sage', password: fixturePassword}] });
   try {
     assert.deepEqual(sessions.people(), ['Sage']);
     const loginCsrf = sessions.issueLoginCsrf();
@@ -114,7 +115,7 @@ test('session logs in through Baby Buddy, hides upstream cookies, enforces CSRF 
     assert.equal('babyBuddyUserId' in session, false);
     assert.ok(session.sessionId);
     assert.ok(session.csrfToken);
-    assert.doesNotMatch(JSON.stringify(session), /bb-session|bb-csrf|private-password|profile-secret/);
+    assert.doesNotMatch(JSON.stringify(session), new RegExp(`bb-session|bb-csrf|${fixturePassword}|profile-secret`));
     await assert.rejects(sessions.select('Rowan', sessions.issueLoginCsrf()), /Unknown household member/);
     assert.deepEqual(await sessions.identity(session.sessionId), { id: 17, username: 'Sage' });
     assert.deepEqual(await sessions.identityForUser(17), { id: 17, username: 'Sage' });
@@ -156,14 +157,14 @@ test('session logs in through Baby Buddy, hides upstream cookies, enforces CSRF 
     store.close();
     await new Promise<void>((resolve, reject) => upstream.close(error => error ? reject(error) : resolve()));
     const persisted = readFileSync(dbPath);
-    for (const secret of ['private-password', 'bb-session', 'bb-csrf']) assert.equal(persisted.includes(Buffer.from(secret)), false);
+    for (const secret of [fixturePassword, 'bb-session', 'bb-csrf']) assert.equal(persisted.includes(Buffer.from(secret)), false);
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('trusted credential file requires exactly the configured people and hides malformed contents', () => {
   const people = ['Rowan', 'Sage', 'Wren'];
-  const file = JSON.stringify({accounts: people.map(username => ({username, password: 'synthetic-only'}))});
+  const file = JSON.stringify({accounts: people.map(username => ({username, password: randomUUID()}))});
   assert.deepEqual(readTrustedAccounts(file, people).map(account => account.username), people);
   assert.throws(() => readTrustedAccounts('{"accounts":["synthetic-secret', people), error => {
     assert.equal((error as Error).message, 'Invalid household credentials file.');
@@ -172,11 +173,13 @@ test('trusted credential file requires exactly the configured people and hides m
   });
   assert.throws(() => readTrustedAccounts('{"accounts":[]}', people), /Invalid household credentials file/);
   assert.throws(() => readTrustedAccounts(file, ['Rowan', 'Rowan', 'Rowan']), /Invalid household credentials file/);
-  assert.throws(() => readTrustedAccounts(JSON.stringify({accounts: [...people.map(username => ({username, password: 'synthetic-only'})), {username: 'Unexpected', password: 'extra'}]}), people), /Invalid household credentials file/);
+  assert.throws(() => readTrustedAccounts(JSON.stringify({accounts: [...people.map(username => ({username, password: randomUUID()})), {username: 'Unexpected', password: 'extra'}]}), people), /Invalid household credentials file/);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
 const household = [{ username: 'Rowan', password: 'pw-test' }];
+const fixturePassword = randomUUID();
+
 function fakeBabyBuddy() {
   const log: string[] = [];
   const client = {
@@ -187,6 +190,20 @@ function fakeBabyBuddy() {
   };
   return { log, client };
 }
+
+test('removing a household member ends existing sessions and prevents a switch using an old session', async () => {
+  const store = openStore(':memory:');
+  try {
+    const babyBuddy = fakeBabyBuddy().client;
+    const first = createSessionService({store, babyBuddy, accounts: household});
+    const old = await first.select('Rowan', first.issueLoginCsrf());
+    const keep = [{...household[0], username:'Sage'}];
+    const current = createSessionService({store, babyBuddy, accounts: keep});
+    assert.equal(store.getSession(old.sessionId), null);
+    assert.equal(current.get(old.sessionId), null);
+    await assert.rejects(current.select(keep[0].username, old.csrfToken, old.sessionId));
+  } finally { store.close(); }
+});
 
 test('a sign-in lasts 30 days from its last use', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 1, 12) });

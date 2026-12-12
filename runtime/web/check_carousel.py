@@ -379,6 +379,59 @@ def audit_review_r1(browser, base):
     check('r1 an auto-turn is not a person moving the card: late daily facts still open Home on a fun card', fact(page).startswith('source:'))
     page.context.close()
 
+def audit_scroll_and_nav_clear(browser, base):
+    """Regression (2026-12-04): WebKit clamped .scroll.scrollTop to 0 after swipe exit animation called renderHomeCard()
+    with card.outerHTML (tripped every swipe by unrounded now-tick floats and live .fact-fill styles); outgoing clones
+    omitted fill:'forwards'; dragging left showed empty space with no peeking card; and transparent .fact-navigation
+    let sliding View log links collide with the dots."""
+    page = open_app(browser, base, 440, 956, AT, lang='en', theme='on', development=True, freeze=False)
+    try:
+        page.st['sleepRun'] = {'id': 's1', 't0': 700, 'startedAt': (AT - timedelta(minutes=20)).isoformat(), 'by': 'Rowan', 'nap': False}
+        page.st['entries'] = [e for e in page.st['entries'] if e.get('title') != 'handoff']
+        now_m = 720
+        for d in range(8):
+            page.st['entries'].append({'id': f'b-{d}', 'type': 'bottle', 'ml': 120, 'milk': 'breast', 't': now_m - d * 1440 - 120, 'dur': 15, 'by': 'Rowan'})
+            page.st['entries'].append({'id': f's-{d}', 'type': 'sleep', 'nap': True, 't': now_m - d * 1440 - 300, 'dur': 90, 'by': 'Sage'})
+            page.st['entries'].append({'id': f'di-{d}', 'type': 'diaper', 'kind': 'W', 't': now_m - d * 1440 - 100, 'by': 'Rowan'})
+        page.reload()
+        page.locator('.insight').wait_for()
+        page.wait_for_timeout(300)
+        page.emulate_media(reduced_motion='no-preference')
+
+        nav_style = page.evaluate("""() => {
+            const nav = document.querySelector('.fact-navigation');
+            const cs = getComputedStyle(nav);
+            return {bg: cs.backgroundColor, z: parseInt(cs.zIndex, 10) || 0};
+        }""")
+        check(f'carousel nav masks sliding links with an opaque card background ({nav_style})',
+              nav_style['bg'] not in ('rgba(0, 0, 0, 0)', 'transparent') and nav_style['z'] >= 2)
+
+        scroll_ok = []
+        peek_seen = False
+        forwards_seen = False
+        for _ in range(3):
+            page.evaluate("() => { document.querySelector('[data-scroll]').scrollTop = 200; }")
+            box = page.locator('.insight .fact-content:not([data-fact-outgoing])').bounding_box()
+            x0, y0 = box['x'] + box['width'] * 0.75, box['y'] + box['height'] * 0.5
+            page.mouse.move(x0, y0)
+            page.mouse.down()
+            page.mouse.move(x0 - 140, y0, steps=5)
+            if page.locator('.insight [data-fact-peek]').count() == 1:
+                peek_seen = True
+            page.mouse.up()
+            fill_mode = page.evaluate("document.querySelector('[data-fact-outgoing]')?.getAnimations?.()[0]?.effect?.getTiming?.().fill || ''")
+            if fill_mode == 'forwards':
+                forwards_seen = True
+            page.mouse.move(5, 5)
+            page.wait_for_timeout(340)
+            scroll_ok.append(page.evaluate("document.querySelector('[data-scroll]').scrollTop"))
+        check(f'swiping left preserves scrollTop on a live clock ({scroll_ok})', all(abs(v - 200) <= 2 for v in scroll_ok))
+        check('dragging left peeks the adjacent card inside the track', peek_seen)
+        check('outgoing swipe exit animation holds forwards fill until removal', forwards_seen)
+    finally:
+        page.context.close()
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     server, base = start_static_server()
@@ -489,6 +542,7 @@ def main():
                 for lang in ('en', 'es'):
                     audit_history(browser, base, lang)
                 audit_household_clock(browser, base)
+                audit_scroll_and_nav_clear(browser, base)
             finally:
                 browser.close()
     finally:

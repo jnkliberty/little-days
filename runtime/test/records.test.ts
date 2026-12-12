@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -551,6 +552,32 @@ function grantAll(store: ReturnType<typeof openStore>) {
   store.createSession({ sessionId: session.sessionId, csrfToken: session.csrfToken, adult: session.adult, babyBuddyUserId: 17, expiresAt: Date.now() + 60_000 });
   store.putSetting('user:17', 'permissions', grants);
 }
+
+test('deleting an appointment removes its receipt text and keeps the original retry outcomes', async () => {
+  const store = openStore(':memory:');
+  try {
+    grantAll(store);
+    store.putSetting('app', 'child', {id: 7, slug: 'sample'});
+    const records = createRecords({store, sessions: {request: async () => []}, now: () => fixedNow});
+    const add = {operationId: testId(701), event: {type:'other', what:'appointment', title:'marker', note:'original text', time:'2026-10-26T17:00:00Z'}};
+    const edit = {operationId: testId(702), event: {...add.event, note:'revised text'}};
+    const remove = {operationId: testId(703)}, target = 'app:' + add.operationId;
+    const other = {...add, operationId: testId(704), event: {...add.event, title:'unrelated'}};
+    await records.createEvent(session, other);
+    for (let i=0; i<2; i++) {
+      assert.equal((await records.createEvent(session, add)).status,'saved');
+      assert.equal((await records.updateEvent(session, target, edit)).status,'saved');
+      assert.equal((await records.deleteEvent(session, target, remove)).status,'saved');
+      assert.equal(store.getAppEvent(add.operationId), null);
+      for (const request of [add, edit, remove]) {
+        assert.doesNotMatch(JSON.stringify(store.getOperation(request.operationId)), /marker|original text|revised text/);
+      }
+    }
+    assert.match(JSON.stringify(store.getOperation(other.operationId)), /unrelated/);
+    await assert.rejects(records.createEvent(session, {...add, event: edit.event}), {status:409});
+    await assert.rejects(records.updateEvent(session, target, {...edit, event:add.event}), {status:409});
+  } finally { store.close(); }
+});
 
 test('diapers tolerate subsecond phone clock drift without accepting future entries', () => {
   for (const kind of ['W', 'D', 'B']) {
@@ -1355,7 +1382,7 @@ test('recovery lists a window and finds the new row, whether the baseline is a w
 test('non-owner cannot remove a photo or claim photo ownership via PATCH, and owner text edits keep photo metadata', async () => {
   const store = openStore(':memory:'); grantAll(store);
   store.putSetting('app', 'child', { id: 7, slug: 'ada' });
-  const other = { sessionId: 'other-session', csrfToken: 'other-csrf', adult: 'Caregiver' };
+  const other = { sessionId: 'other-session', csrfToken: randomUUID(), adult: 'Caregiver' };
   store.createSession({ sessionId: other.sessionId, csrfToken: other.csrfToken, babyBuddyUserId: 2, babyBuddyUsername: 'caregiver', adult: other.adult, babyBuddySessionId: 'bb-other', expiresAt: Date.now() + 60_000 });
   store.putSetting('user:2', 'permissions', ['core.view_note', 'core.change_note']);
   store.putEventMetadata({ resource: 'notes', babyBuddyId: '42', adult: session.adult, metadata: { appType: 'note', childId: 7, photoOperationId: 'photo-op-1', photoName: 'park.jpg' } });
@@ -1389,7 +1416,7 @@ test('non-owner cannot remove a photo or claim photo ownership via PATCH, and ow
 test('editing a doctor visit note or recovering an appointment requires children:view even if payload drops visit type', async () => {
   const store = openStore(':memory:');
   store.putSetting('app', 'child', { id: 7, slug: 'ada' });
-  const restricted = { sessionId: 'restricted-sess', csrfToken: 'restricted-csrf', adult: 'Helper' };
+  const restricted = { sessionId: 'restricted-sess', csrfToken: randomUUID(), adult: 'Helper' };
   store.createSession({ sessionId: restricted.sessionId, csrfToken: restricted.csrfToken, babyBuddyUserId: 3, babyBuddyUsername: 'helper', adult: restricted.adult, babyBuddySessionId: 'bb-3', expiresAt: Date.now() + 60_000 });
   store.putSetting('user:3', 'permissions', ['core.view_note', 'core.change_note', 'core.delete_note']);
   store.putEventMetadata({ resource: 'notes', babyBuddyId: '55', adult: session.adult, metadata: { appType: 'visit', childId: 7, provider: 'Dr. Rivera' } });

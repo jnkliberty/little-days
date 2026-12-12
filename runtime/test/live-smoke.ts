@@ -157,6 +157,17 @@ function findEntry(state: any, id: string): any {
   return Array.isArray(state.entries) ? state.entries.find((entry: any) => String(entry.id) === id) : null;
 }
 
+async function fixtureVersion(context: Context, id: string, auth = context.auth): Promise<string> {
+  const state = await api(context, '/api/state', 'GET', undefined, auth);
+  const entry = findEntry(state, id) ?? state.upcomingAppointments?.find((e: any) => e.id === id);
+  assert.ok(entry?.version, 'Missing fixture version');
+  return entry.version;
+}
+
+async function deleteFixture(context: Context, id: string, auth = context.auth) {
+  return api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', {operationId: randomUUID(), version: await fixtureVersion(context, id, auth)}, auth);
+}
+
 async function roundTripEvents(context: Context, clock: number): Promise<void> {
   for (const item of events(clock)) await roundTripEvent(context, item);
 }
@@ -170,11 +181,11 @@ async function roundTripEvent(context: Context, item: { label: string; value: Re
   const loaded = findEntry(state, id);
   check(context, Boolean(loaded) && loaded.by === context.auth.username, `${item.label}: reload and author`);
   if (item.label === 'pump') check(context, loaded.type === 'pump' && loaded.ml === 48 && loaded.sideAmounts?.L === 31 && loaded.sideAmounts?.R === 17, 'pump has one total row and side metadata');
-  const edited = await api(context, `/api/events/${encodeURIComponent(id)}`, 'PATCH', { operationId: randomUUID(), event: edit(item.value) });
+  const edited = await api(context, `/api/events/${encodeURIComponent(id)}`, 'PATCH', { operationId: randomUUID(), event: {...edit(item.value), version: loaded.version} });
   check(context, edited.status === 'saved', `${item.label}: edit`);
   state = await api(context, '/api/state');
   check(context, Boolean(findEntry(state, id)), `${item.label}: reload edited`);
-  const removed = await api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', { operationId: randomUUID() });
+  const removed = await deleteFixture(context, id);
   check(context, removed.status === 'saved', `${item.label}: delete`);
   state = await api(context, '/api/state');
   check(context, !findEntry(state, id), `${item.label}: verify delete`);
@@ -213,13 +224,14 @@ async function sleepEditSplitTest(context: Context, sessions: ReturnType<typeof 
   check(context, neighbor.status === 'saved', 'adjacent sleep saved');
   context.rows.push(resourceId(neighbor.id));
   const edited = { start: at(599), end: at(481) };
-  const event = { type: 'sleep', nap: true, note: 'Fake split note', ...edited, expected: before };
+  const event = { type: 'sleep', nap: true, note: 'Fake split note', ...edited, expected: before, version: await fixtureVersion(context, first.id) };
   check(context, (await api(context, `/api/events/${encodeURIComponent(first.id)}`, 'PATCH', { operationId: randomUUID(), event })).status === 'saved', 'sleep start and end edited');
   const read = async (id: string) => sessions.request(context.auth.cookie.slice(`${COOKIE}=`.length), { resource: 'sleep', method: 'GET', id: resourceId(id).id }) as Promise<Record<string, unknown>>;
   const row = await read(first.id);
   check(context, Date.parse(String(row.start)) === Date.parse(edited.start) && Date.parse(String(row.end)) === Date.parse(edited.end), 'edited sleep times read back to the second');
-  await refusedSleepEdit(context, first.id, { ...event, end: at(479), expected: edited });
-  const split = { wokeAt: at(560), sleptAt: at(550), expected: edited };
+  const version = await fixtureVersion(context, first.id);
+  await refusedSleepEdit(context, first.id, { ...event, end: at(479), expected: edited, version });
+  const split = { wokeAt: at(560), sleptAt: at(550), expected: edited, version };
   const operationId = randomUUID();
   check(context, (await api(context, `/api/events/${encodeURIComponent(first.id)}/split`, 'POST', { operationId, split })).status === 'saved', 'sleep split saved');
   const ids = context.store.getOperation(operationId)?.babyBuddyIds || [];
@@ -229,7 +241,7 @@ async function sleepEditSplitTest(context: Context, sessions: ReturnType<typeof 
   check(context, Date.parse(String(shortened.start)) === Date.parse(edited.start) && Date.parse(String(shortened.end)) === Date.parse(split.wokeAt) && Date.parse(String(second.start)) === Date.parse(split.sleptAt) && Date.parse(String(second.end)) === Date.parse(edited.end), 'split reads back two correct sleep periods');
   check(context, findEntry(state, first.id)?.note === 'Fake split note' && findEntry(state, ids[1])?.note === '' && second.nap === true && findEntry(state, ids[1])?.by === findEntry(state, first.id)?.by, 'split keeps the nap and author, with the note on the first sleep');
   for (const id of [ids[1], neighbor.id, first.id]) {
-    check(context, (await api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', { operationId: randomUUID() })).status === 'saved', 'split fixture sleep deleted');
+    check(context, (await deleteFixture(context, id)).status === 'saved', 'split fixture sleep deleted');
     check(context, !findEntry(await api(context, '/api/state'), id), 'split fixture deletion read back');
     removeRow(context.rows, id);
   }
@@ -255,7 +267,7 @@ async function photoTest(context: Context): Promise<void> {
   check(context, Boolean(findEntry(await api(context, '/api/state'), id)), 'photo reload');
   const imageResponse = await fetch(`${context.url}/api/photos/${encodeURIComponent(id)}`, { headers: { cookie: context.auth.cookie } });
   check(context, imageResponse.ok && (imageResponse.headers.get('content-type') || '').startsWith('image/'), 'photo read');
-  const deleted = await api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', { operationId: randomUUID() });
+  const deleted = await deleteFixture(context, id);
   check(context, deleted.status === 'saved', 'photo delete');
   context.rows.pop();
   const portrait = new FormData();
@@ -279,7 +291,7 @@ async function appointmentVisitRoundTrip(context: Context, childId: number): Pro
     let state = await api(context, '/api/state');
     let upcoming = state.upcomingAppointments?.find((entry: any) => entry.id === appointmentId);
     check(context, upcoming?.title === appointment.title && upcoming.provider === appointment.provider, 'appointment appears in upcoming readback');
-    const advancedTime = { ...appointment, title: 'Little Days smoke checkup corrected', provider: 'Dr Updated' };
+    const advancedTime = { ...appointment, version: upcoming.version, title: 'Little Days smoke checkup corrected', provider: 'Dr Updated' };
     context.now.value = createdAt + 1_000;
     const edited = await api(context, `/api/events/${encodeURIComponent(appointmentId)}`, 'PATCH', { operationId: randomUUID(), event: advancedTime });
     check(context, edited.status === 'saved', 'historical appointment details remain editable');
@@ -287,7 +299,7 @@ async function appointmentVisitRoundTrip(context: Context, childId: number): Pro
     const history = findEntry(state, appointmentId);
     check(context, history?.title === advancedTime.title && history?.provider === advancedTime.provider && state.upcomingAppointments.length === 0, 'past appointment edit retains its time and leaves upcoming');
   } finally {
-    const removed = await api(context, `/api/events/${encodeURIComponent(appointmentId)}`, 'DELETE', { operationId: randomUUID() });
+    const removed = await deleteFixture(context, appointmentId);
     check(context, removed.status === 'saved', 'appointment fixture cleanup');
     context.now.value = Date.now();
   }
@@ -314,7 +326,7 @@ async function appointmentVisitRoundTrip(context: Context, childId: number): Pro
     const imageResponse = await fetch(`${context.url}/api/photos/${encodeURIComponent(visitId)}`, { headers: { cookie: context.auth.cookie } });
     check(context, imageResponse.ok && (imageResponse.headers.get('content-type') || '').startsWith('image/'), 'visit photo readback');
   } finally {
-    const removed = await api(context, `/api/events/${encodeURIComponent(visitId)}`, 'DELETE', { operationId: randomUUID() });
+    const removed = await deleteFixture(context, visitId);
     check(context, removed.status === 'saved', 'visit fixture cleanup');
     removeRow(context.rows, visitId);
   }
@@ -377,7 +389,7 @@ async function timerTest(context: Context, store: ReturnType<typeof openStore>, 
   const id = operation?.babyBuddyId;
   if (!id) throw new Error('timer stop did not link its event');
   const row = resourceId(id);
-  await api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', { operationId: randomUUID() }, stopper);
+  await deleteFixture(context, id, stopper);
   removeRow(context.rows, `${row.resource}:${row.id}`);
 }
 
@@ -416,7 +428,7 @@ async function timerFixesTest(context: Context, sessions: ReturnType<typeof crea
   const second = await timerFeedReadback(context, sessions, stopId, auth);
   check(context, new Date(second.feed.start).toISOString() === at && second.feed.method === 'left breast', 'Baby Buddy second side keeps the switch time and corrected side');
   for (const { id } of [first, second]) {
-    await api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', { operationId: randomUUID() }, auth);
+    await deleteFixture(context, id, auth);
     removeRow(context.rows, id);
   }
 }
@@ -469,7 +481,7 @@ async function caregiverTest(context: Context, caregiver: Auth, sessions: Return
   check(context, isObject(existing) && Number(existing.id) === Number(pumpId.slice('pumping:'.length)), 'denied pump delete leaves Baby Buddy row');
 
   for (const id of [pumpId, noteId]) {
-    const removed = await api(context, `/api/events/${encodeURIComponent(id)}`, 'DELETE', { operationId: randomUUID() });
+    const removed = await deleteFixture(context, id);
     check(context, removed.status === 'saved', `caregiver smoke fixture cleanup ${id.split(':')[0]}`);
     removeRow(context.rows, id);
   }
@@ -515,10 +527,10 @@ async function run(): Promise<void> {
   const babyBuddy = createBabyBuddyClient({ baseUrl });
   const sessions = createSessionService({ store, babyBuddy, accounts: credentials });
   const now = { value: Date.now() };
-  const records = createRecords({ store, sessions, now: () => new Date(now.value) });
+  const records = createRecords({ store, sessions, now: () => new Date(now.value), requireVersions: true });
   const timers = createTimers({ store, sessions, records, now: () => now.value });
-  const photos = createPhotos({ store, sessions, baseUrl });
-  const household = createHousehold({ store, sessions, records });
+  const photos = createPhotos({ store, sessions, baseUrl, requireVersions: true });
+  const household = createHousehold({ store, sessions, records, requireDutyVersion: true });
   const care = createCare({ store, sessions });
   const integration = createCareIntegration({ care, sessions });
   const router = createRouter({ store, records, timers, photos, household, care });

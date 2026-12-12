@@ -7,21 +7,31 @@
 .shell-brand-name{font-size:var(--fs-h3);font-weight:700;line-height:1.2;color:var(--ink)}
 .shell-card h1{font-size:var(--fs-h2);font-weight:700;line-height:1.2;letter-spacing:-0.02em}
 .shell-card label{display:grid;gap:8px;font-weight:700}
-.shell-card input,.shell-card select{width:100%;min-width:0;min-height:56px;border:1px solid var(--ring-strong);border-radius:24px;padding:8px 16px;background:var(--card)}
+.shell-card input,.shell-card select{width:100%;min-width:0;min-height:56px;border:1px solid var(--ring-strong);border-radius:16px;padding:8px 16px;background:var(--card);-webkit-appearance:none;appearance:none;text-align:left}
+.shell-card input[type="date"]{display:block;height:56px;line-height:normal}
+.shell-card input::-webkit-date-and-time-value{text-align:left;min-height:1.2em}
+.shell-card input::-webkit-datetime-edit{padding:0}
 .shell-card button{min-height:56px;margin-top:8px}
 .shell-signin input,.shell-signin select{border:1px solid var(--field);border-radius:16px}
 .shell-signin input:focus-visible,.shell-signin select:focus-visible{outline:2px solid var(--lilac);outline-offset:2px}
 .shell-signin .shell-error{border-radius:16px}
 .shell-error{color:var(--ink);font-weight:700;display:flex;gap:8px;align-items:flex-start;padding:16px;border-radius:24px;background:var(--page)}
-.shell-status{flex:none;margin:calc(8px + var(--safe-top,env(safe-area-inset-top,0px))) 16px 8px;max-height:32dvh;overflow-y:auto;overscroll-behavior:contain}
+.shell-status{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(448px,calc(100% - 32px));z-index:62;margin:0;pointer-events:none}
+body:has(#stage .app:not(.form-open) .tabbar) .shell-status{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+body:has(#stage .app:not(.form-open) .chat-composer) .shell-status{bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+body:has(#stage .app.form-open .tl-player) .shell-status{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+body:has(#stage .toast) .shell-status{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+body:has(#stage .app:not(.form-open) .tabbar):has(#stage .toast) .shell-status{bottom:calc(148px + env(safe-area-inset-bottom,0px))}
+.shell-status>.status-message{pointer-events:auto;max-height:32dvh;overflow-y:auto;overscroll-behavior:contain;box-shadow:0 8px 24px var(--scrim)}
 .status-message{padding:16px;border:2px solid var(--ink);border-radius:24px;background:var(--card);display:flex;align-items:center;gap:8px}
 .status-message>div{flex:1;min-width:0}
 .status-message p{overflow-wrap:anywhere}
 .status-message strong{display:block;margin-bottom:4px}
 .status-message.save-error{align-items:flex-start;background:var(--track);border:0}
-.bsheet>.status-message{flex:none;max-height:32dvh;overflow-y:auto;overscroll-behavior:contain;margin:0 16px 8px}
+:is(.bsheet,.exit-sheet)>.status-message{flex:none;max-height:32dvh;overflow-y:auto;overscroll-behavior:contain;margin:0 16px 8px}
 .loading{display:flex;align-items:center;gap:16px}
-.loading::before{content:"";flex:none;width:24px;height:24px;border:4px solid var(--ring-strong);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite}
+.loading::before{content:"";flex:none;width:24px;height:24px;border:4px solid var(--ring-strong);border-top-color:var(--ink);border-radius:50%;opacity:0;animation:spin .8s linear infinite,loading-show 0s linear 200ms forwards}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.loading::before{animation:none}}
+@keyframes loading-show{to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.loading::before{opacity:1;animation:none}}
 .shell-status:empty{display:none}

@@ -58,7 +58,7 @@ export function createAI({store, records, env: given = process.env, fetch: reque
   const env = {LITTLE_DAYS_AI_MODEL: provider?.model, LITTLE_DAYS_ANTHROPIC_API_KEY: provider?.key};
   const adaptiveThinking = env.LITTLE_DAYS_AI_MODEL === 'claude-haiku-5-5';
   const developmentFacts = createDevelopment({store,env,available:cards,fetch:request,now});
-  const dailyDevelopment = async (session:Session) => developmentFacts.generate(await records.state(session));
+  const dailyDevelopment = async (session:Session) => developmentFacts.generate(await records.state(session, undefined, {childOnly:true}));
   const status = () => ({available, provider: provider?.label ?? null, dailyDevelopment: cards});
   async function anthropicText(system: string, content: string): Promise<string> {
     const response = await request('https://api.anthropic.com/v1/messages', {method: 'POST', headers: {'content-type': 'application/json', 'x-api-key': env.LITTLE_DAYS_ANTHROPIC_API_KEY!, 'anthropic-version': '2026-10-21'}, signal: AbortSignal.timeout(25000), body: JSON.stringify({model: env.LITTLE_DAYS_AI_MODEL, max_tokens: 4000, ...(adaptiveThinking ? {thinking: {type: 'adaptive'}} : {}), system, messages: [{role: 'user', content}], output_config: {...(adaptiveThinking ? {effort: 'medium'} : {}), format: {type: 'json_schema', schema}}})});
@@ -107,19 +107,21 @@ export function createAI({store, records, env: given = process.env, fetch: reque
     slot.release = reserveQuestion(today, message);
     const dateLabel = (date: string) => new Intl.DateTimeFormat(spanish ? 'es-MX' : 'en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'}).format(new Date(date + 'T00:00:00Z'));
     const period = {from: shift(today, -6), to: shift(today, 1), label: dateLabel(shift(today, -6)) + ' – ' + dateLabel(today) + message(`; today so far · ${getZone()}`, `; hoy hasta ahora · ${getZone()}`)};
-    const state = await records.state(session, period);
+    const state = await records.state(session, {...period, from:shift(today, -7)});
     if (!state.child) throw new HttpError(409, message('Set up the child before asking a question.', 'Configure al bebé antes de hacer una pregunta.'));
     // Only bounded, known fields cross the provider boundary; names and free-text notes stay here.
     const feedSessions = new Map<string, string>();
-    const entries = state.entries.flatMap(entry => {
+    const unavailable = new Set(state.unavailableResources || []);
+    const groupedEntries = state.entries.flatMap(entry => {
       const kind = String(entry.type), what = String(entry.what || '');
       const resource = kind === 'other' ? ({tummy: 'tummy-times', bath: 'tummy-times', solids: 'feedings', mile: 'notes'} as Record<string, string>)[what] : resources[kind];
       const idResource = String(entry.id).split(':')[0];
       const actualResource = kind === 'growth' && ['weight', 'height', 'head-circumference'].includes(idResource) ? idResource : resource;
-      if (!actualResource || !state.permissions.resources[actualResource]?.view || !text(entry.id, 100) || !Number.isFinite(entry.t)) return [];
+      if (!actualResource || !state.permissions.resources[actualResource]?.view || unavailable.has(actualResource) || !text(entry.id, 100) || !Number.isFinite(entry.t)) return [];
+      if (Number(entry.t) < -6*1440 && !['feed','bottle'].includes(kind)) return [];
       const safe: Record<string, unknown> = {id: entry.id, type: kind, resource: actualResource, t: entry.t};
       if (kind === 'other') safe.what = what;
-      if (kind === 'feed' && typeof entry.sid === 'string') {
+      if ((kind === 'feed' || kind === 'bottle') && typeof entry.sid === 'string') {
         if (!feedSessions.has(entry.sid)) feedSessions.set(entry.sid, String(feedSessions.size));
         safe.sid = feedSessions.get(entry.sid);
       }
@@ -129,7 +131,11 @@ export function createAI({store, records, env: given = process.env, fetch: reque
       if (what === 'mile' && text(entry.title, 160)) safe.title = entry.title;
       return [safe];
     });
-    if (entries.length > 500) throw new HttpError(413, message('There are too many records for this question.', 'Hay demasiados registros para esta pregunta.'));
+    const entries = groupedEntries.filter(entry => Number(entry.t) >= -6*1440);
+    const carriedSessions = new Set(groupedEntries.filter(entry=>Number(entry.t)<-6*1440).map(entry=>entry.sid).filter(Boolean));
+    const factEntries = entries.filter(entry=>!entry.sid || !carriedSessions.has(entry.sid));
+    const entryIds = new Set(entries.map(entry=>entry.id));
+    if (groupedEntries.length > 600 || entries.length > 500) throw new HttpError(413, message('There are too many records for this question.', 'Hay demasiados registros para esta pregunta.'));
     await import('../web/development.js');
     await import('../web/insights.js');
     const development = (globalThis as any).LITTLE_DAYS_DEVELOPMENT;
@@ -140,9 +146,11 @@ export function createAI({store, records, env: given = process.env, fetch: reque
     const factsById = new Map<string, any>();
     for (let offset = -6; offset <= 0; offset++) {
       const date = shift(today, offset);
-      const daily = (globalThis as any).LittleDaysInsights.pool({entries: entries.map(entry => ({...entry, t: Number(entry.t) - offset * 1440})), child: state.child, permissions: state.permissions, today: date, developmentCards:dailyCards, nowMinutes: offset === 0 ? relativeMinutes(current.toISOString(), current) : 1439.999, lang: input.lang});
+      const daily = (globalThis as any).LittleDaysInsights.pool({entries: factEntries.map(entry => ({...entry, t: Number(entry.t) - offset * 1440})), child: state.child, permissions: state.permissions, today: date, developmentCards:dailyCards, nowMinutes: offset === 0 ? relativeMinutes(current.toISOString(), current) : 1439.999, lang: input.lang});
       for (const fact of daily) {
         if (fact.kind === 'source' && offset !== 0) continue;
+        if ((fact.evidence || []).some((item:any)=>item.kind === 'record' && !entryIds.has(item.id))) continue;
+        if (fact.kind !== 'source' && fact.id.endsWith(shift(today,-7))) continue;
         factsById.set(fact.id, {...fact, body: fact.kind === 'source' ? fact.body : fact.body.replace(spanish ? /\b(hoy|ayer)\b/ : /\b(today|yesterday)\b/, word => word === 'hoy' || word === 'today' ? date : shift(date, -1))});
       }
     }
@@ -156,7 +164,7 @@ export function createAI({store, records, env: given = process.env, fetch: reque
     }
     for (const source of sources) references.set('source:' + source.id, {kind: 'source', id: source.id, label: source.title, url: source.url, date: source.date});
     const birth = mayReadChild ? Date.parse(String(state.child.birthDate) + 'T00:00:00Z') : NaN;
-    const context = {period, omittedContent: ['medications and doses', 'appointments and visit notes', 'general notes', 'photos', 'free-text notes'], ageDays: Number.isFinite(birth) ? Math.floor((Date.parse(today + 'T00:00:00Z') - birth) / 86400000) : null, correctedAgeKnown: false, resources: Object.fromEntries(Object.entries(state.permissions.resources).map(([key, grant]) => [key, grant.view ? {access: 'allowed', includedRecordCount: entries.filter(entry => entry.resource === key).length} : {access: 'denied'}])), entries, facts, selectedFact, sources};
+    const context = {period, omittedContent: ['medications and doses', 'appointments and visit notes', 'general notes', 'photos', 'free-text notes'], ageDays: Number.isFinite(birth) ? Math.floor((Date.parse(today + 'T00:00:00Z') - birth) / 86400000) : null, correctedAgeKnown: false, resources: Object.fromEntries(Object.entries(state.permissions.resources).map(([key, grant]) => [key, !grant.view ? {access:'denied'} : unavailable.has(key) ? {access:'unavailable'} : {access: 'allowed', includedRecordCount: entries.filter(entry => entry.resource === key).length}])), entries, facts, selectedFact, sources};
     const contextText = JSON.stringify(context);
     if (contextText.length > 100000) throw new HttpError(413, message('The records are too large for this question.', 'Los registros son demasiado grandes para esta pregunta.'));
     const system = 'You are a helpful parenting assistant. Reply naturally in ' + (spanish ? 'Spanish' : 'English') + `.

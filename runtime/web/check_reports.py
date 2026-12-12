@@ -208,15 +208,15 @@ def check_sleep_eating_and_30d(browser, base):
           'No recommended range exists before 4 months.' in text and VARY['en'] in text and not WORDS.search(text))
     calls.clear()
     p.click('[data-act="report-period"][data-arg="30"]')
-    p.locator('.rp-sheet .rp-period-text:has-text("30 full days")').wait_for()
-    p.locator('.rp-sheet .rp-table').wait_for()
+    p.locator('.rp-sheet:not([aria-busy="true"]) .rp-period-text:has-text("30 full days")').wait_for()
+    p.locator('.rp-sheet:not([aria-busy="true"]) .rp-table').wait_for()
     spans = [(datetime.fromisoformat(b).date() - datetime.fromisoformat(a).date()).days for a, b in calls]
     check(f'Sleep 30-day load issues 2 /api/state calls each <= 31 days ({calls})', len(calls) == 2 and all(1 <= s <= 31 for s in spans))
     no_hscroll = p.evaluate("document.querySelector('.rp-sheet').scrollWidth <= document.querySelector('.rp-sheet').clientWidth + 1")
     check('Sleep 30-day sheet has no sideways scroll at 390 px', no_hscroll)
     # Bedtime & wake table shows all 14 days on 14-day period
     p.click('[data-act="report-period"][data-arg="14"]')
-    p.locator('.rp-sheet .rp-table tbody tr').nth(13).wait_for()
+    p.locator('.rp-sheet:not([aria-busy="true"]) .rp-table tbody tr').nth(13).wait_for()
     check('Sleep 14-day schedule table shows all 14 days', p.locator('.rp-sheet .rp-table tbody tr').count() == 14)
 
     # Tab focus trap stays inside sheet, and Escape returns focus to opener

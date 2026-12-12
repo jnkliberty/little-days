@@ -50,11 +50,18 @@ def main():
                 assert page.evaluate('S.sheet === null'), 'a right swipe (left to right) must close Feeding'
                 assert page.evaluate('actionMoves.length>0 && actionMoves.every(([dx,offset])=>Math.abs(dx-offset)<1)'), 'the action must follow the finger without easing'
                 print('PASS right swipe (left to right) closes the action')
-                # Safari left-edge zone (x < 28 px) must not trigger app swipe-to-dismiss.
+                # Safari left-edge zone (x < 28 px) must not trigger app swipe-to-dismiss in browser mode.
                 opened()
                 drag(page, 140, selector='.formscreen', start_x=14)
                 assert page.evaluate("S.sheet?.kind === 'feed'"), 'gestures starting inside the 28 px Safari edge must not dismiss'
                 print('PASS Safari 28 px left-edge zone is reserved')
+                # In standalone iOS PWA mode (no Safari back gesture), left-edge swipes close forms cleanly.
+                page.evaluate("() => { Object.defineProperty(navigator, 'standalone', {configurable: true, value: true}); }")
+                opened()
+                drag(page, 140, selector='.formscreen', start_x=14)
+                assert page.evaluate("S.sheet === null"), 'standalone PWA left-edge swipe must dismiss forms'
+                page.evaluate("() => { Object.defineProperty(navigator, 'standalone', {configurable: true, value: false}); }")
+                print('PASS standalone PWA allows left-edge swipe dismissal')
                 for dx, dy, cancel in [(20,0,False),(-100,0,False),(100,0,True),(20,-100,False)]:
                     opened()
                     drag(page, dx, dy, cancel=cancel)

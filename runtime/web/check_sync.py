@@ -158,7 +158,10 @@ def release(page, index):
 def audit_hidden_tab(browser, base):
     """Failure case: a tab that is not on screen keeps asking the server every 15 s and keeps redrawing its clocks."""
     page = open_page(browser, base, fake_clock=True, hidden=True, run=FEED_RUN)
-    page.evaluate("() => { const el = document.createElement('span'); el.id = 'probe-countdown'; el.dataset.countdown = String(Date.now() + 600000); el.textContent = 'start'; document.body.append(el); }")
+    # The clock updates only while an Undo notice is active.
+    page.evaluate("deadline => {setToast('Saving', 'sample-stop', deadline, true);render();}", UNDO_UNTIL)
+    countdown = page.locator('.toast [data-countdown]').first
+    countdown_before = countdown.text_content()
     live = lambda: page.evaluate("document.querySelector('[data-live=\"run\"]')?.textContent || ''")  # noqa: E731
     page.evaluate("() => { window.__hidden = true; document.dispatchEvent(new Event('visibilitychange')); }")
     page.requests.clear()
@@ -168,14 +171,14 @@ def audit_hidden_tab(browser, base):
     page.wait_for_timeout(300)
     check(f"a hidden tab sends no state request in 31 s ({state_requests(page)})", state_requests(page) == 0)
     check(f"a hidden tab leaves the running clock alone ({clock_before!r} to {live()!r})", live() == clock_before)
-    check("a hidden tab leaves the countdown text alone", page.locator("#probe-countdown").text_content() == "start")
+    check("a hidden tab leaves the countdown text alone", countdown.text_content() == countdown_before)
     page.evaluate("() => { window.__hidden = false; document.dispatchEvent(new Event('visibilitychange')); }")
     page.wait_for_timeout(300)
     check(f"the tab visible again asks for the state at once ({state_requests(page)})", state_requests(page) == 1)
     page.clock.run_for(16000)
     page.wait_for_timeout(300)
     check(f"and the 15 s poll runs again ({state_requests(page)})", state_requests(page) >= 2)
-    check("the countdown and clock run again when visible", page.locator("#probe-countdown").text_content() != "start")
+    check("the countdown and clock run again when visible", countdown.text_content() != countdown_before and live() != clock_before)
     done(page)
 
 

@@ -169,6 +169,9 @@ def flow_redraw_during_picker(browser, base, lang):
 def flow_portrait_redraw(browser, base, lang):
     page = open_app(browser, base, 390, 844, AT, lang=lang)
     page.set_default_timeout(4000)
+    puts = []
+    portrait_server(page, puts)
+    page.evaluate(HOLD)
     open_settings(page)  # The baby photo moved into Settings (R3).
     if not page.locator('.portrait-file').count():
         check(f'{lang}: portrait picker is in Settings', False)
@@ -183,6 +186,11 @@ def flow_portrait_redraw(browser, base, lang):
     except Exception:
         shown = False
     check(f'{lang}: a portrait chosen while the screen redraws still appears', shown)
+    page.wait_for_function('typeof window.__release === "function"')
+    page.evaluate('window.__release()')
+    wait_puts(page, puts, 1)
+    page.wait_for_function('!S.portraitDraft')
+    check(f'{lang}: the portrait chosen during redraw saves once', len(puts) == 1 and not page.errors)
     page.context.close()
 
 

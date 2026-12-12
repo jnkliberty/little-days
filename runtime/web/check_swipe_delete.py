@@ -492,6 +492,35 @@ def audit_gestures(browser, base):
     page.context.close()
 
 
+def audit_refresh_during_press(browser, base):
+    """A refresh before the first pointer move must not replace the pressed row."""
+    page = swipe_page(browser, base)
+    row = ROW.format("feedings:11")
+    refresh = """() => document.addEventListener('pointerdown', () => {
+        const pressed = rowDrag.row;
+        render();
+        window.pressedStayed = pressed.isConnected;
+    }, {once:true})"""
+    page.evaluate(refresh)
+    swipe_left(page, "feedings:11")
+    check("a refresh at touch-down keeps the row and finishes the swipe",
+          page.evaluate("window.pressedStayed && !rowDrag && !pendingDragRender") and open_rows(page) == ["feedings:11"])
+    page.context.close()
+    page = swipe_page(browser, base)
+    page.evaluate(refresh)
+    tap(page, row, 0.4)
+    check("a refresh at touch-down still lets a tap open the correct editor",
+          page.evaluate("window.pressedStayed && !rowDrag && !pendingDragRender && S.sheet?.kind==='edit' && S.sheet.id==='feedings:11'"))
+    page.context.close()
+    page = swipe_page(browser, base)
+    check("a lost session clears the pressed row and shows sign-in immediately", page.locator(row).evaluate("""el => {
+        el.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, pointerId:42, isPrimary:true, pointerType:'touch'}));
+        S.people=[];S.auth='login';render();
+        return !rowDrag && !document.querySelector('.swipe') && !!document.querySelector('#passcode-form');
+    }"""))
+    page.context.close()
+
+
 def audit_chips_search_earlier(browser, base):
     """Failure case: the chips, the search field or "Show the day before" stop working with a row open, or a chip tap leaves the row open."""
     page = swipe_page(browser, base)
@@ -546,9 +575,8 @@ def audit_spanish_and_motion(browser, base):
     page.context.close()
     page = swipe_page(browser, base)
     swipe_left(page, "feedings:12")
-    transition = page.evaluate("document.querySelector('[data-row=\"feedings:12\"]').style.transition")
-    duration = page.evaluate("getComputedStyle(document.querySelector('[data-row=\"feedings:12\"]')).transitionDuration")
-    check(f"the row settles in 150 to 200 ms with the ease-out curve: {transition!r} {duration}", re.search(r"\b(1[5-9]\d)ms\b", transition) is not None and "cubic-bezier(0.23, 1, 0.32, 1)" in transition and duration in ("0.18s", "0.17s", "0.19s", "0.2s", "0.15s", "0.16s"))
+    settled = page.evaluate("(() => { const r = document.querySelector('[data-row=\"feedings:12\"]'); return {open: r.classList.contains('open'), x: new DOMMatrix(getComputedStyle(r).transform).m41, vis: getComputedStyle(r.querySelector('.swipe-del')).visibility}; })()")
+    check(f"the row settles cleanly to -88 px via spring and exposes Delete: {settled}", settled["open"] and abs(settled["x"] + 88) < 1 and settled["vis"] == "visible")
     page.context.close()
     page = swipe_page(browser, base, reduced_motion="reduce")
     swipe_left(page, "feedings:12")
@@ -588,7 +616,7 @@ def main():
             PROFILE.update({k: v for k, v in pw.devices[DEVICE].items() if k in ("user_agent", "device_scale_factor")})
         chosen = [a for a in sys.argv[1:]]
         for audit in (audit_toast_entrance, audit_open_and_long_swipe, audit_delete_and_undo, audit_single_request_matches_edit_form, audit_same_request_for_every_kind, audit_send_at_once,
-                      audit_failed_delete_returns_row, audit_second_undo_while_first_in_flight, audit_midnight_sleep_twin_rows, audit_conflict_returns_row, audit_gestures, audit_chips_search_earlier, audit_rows_that_do_not_open, audit_spanish_and_motion, audit_no_sideways_scroll, audit_pictures):
+                      audit_failed_delete_returns_row, audit_second_undo_while_first_in_flight, audit_midnight_sleep_twin_rows, audit_conflict_returns_row, audit_gestures, audit_refresh_during_press, audit_chips_search_earlier, audit_rows_that_do_not_open, audit_spanish_and_motion, audit_no_sideways_scroll, audit_pictures):
             if not chosen or audit.__name__ in chosen:
                 guarded(audit, browser, base)
         browser.close()

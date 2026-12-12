@@ -1,4 +1,4 @@
-# Little Days: Baby Buddy, the Little Days app, and Caddy for HTTPS. install.py writes .env and runs this file.
+# Existing Baby Buddy installations continue to use this file. See README.md before migrating.
 name: little-days
 
 services:

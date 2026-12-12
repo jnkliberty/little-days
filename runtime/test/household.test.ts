@@ -20,6 +20,41 @@ function fixture() {
   return { store, sessions, records };
 }
 
+test('duty is unassigned before a handoff and after the assigned adult is removed', async () => {
+  const f = fixture(); f.store.putSetting('app', 'people', ['Sage', 'Rowan']);
+  const other = {...adult, sessionId:'B'.repeat(43),adult:'Rowan'};
+  f.store.createSession({...other,babyBuddyUserId:18,expiresAt:Date.now()+60000});
+  f.sessions.get = id => id === adult.sessionId ? adult : id === other.sessionId ? other : null;
+  const household = createHousehold({...f, records: f.records as never});
+  try {
+    const initial = await household.state(adult);
+    assert.equal(initial.duty, null);
+    assert.equal((await household.state(other)).duty,null);
+    household.saveDuty(adult, {operationId: op('31'), who: 'Sage', note: 'Private handoff', expectedDutyVersion: initial.dutyVersion});
+    assert.equal((await household.state(adult)).duty, 'Sage');
+    assert.equal((await household.state(other)).duty,'Sage');
+    assert.throws(() => household.saveDuty(other, {operationId: op('32'), who: 'Rowan', expectedDutyVersion: initial.dutyVersion}), {status: 409});
+    f.store.putSetting('app', 'people', ['Rowan']);
+    const removed = await household.state(adult);
+    assert.equal(removed.duty, null);
+    assert.equal(removed.dutyNote, '');
+    assert.equal(removed.dutyHistory.length, 1);
+  } finally { f.store.close(); }
+});
+
+test('the gateway requires a loaded duty version and replays a confirmed claim', async () => {
+  const f = fixture(); f.store.putSetting('app', 'people', ['Sage', 'Rowan']);
+  const household = createHousehold({...f, records: f.records as never, requireDutyVersion:true});
+  try {
+    const claim = {operationId:op('33'),who:'Sage'};
+    assert.throws(() => household.saveDuty(adult, claim), {status:409});
+    const versioned = {...claim,expectedDutyVersion:(await household.state(adult)).dutyVersion};
+    assert.equal(household.saveDuty(adult,versioned).status,'saved');
+    assert.equal(household.saveDuty(adult,versioned).status,'saved');
+    assert.equal(f.store.listDutyHistory().length,1);
+  } finally { f.store.close(); }
+});
+
 test('preferences validate web values and stay private to the authenticated adult', () => {
   const { store, sessions, records } = fixture(), household = createHousehold({ store, sessions, records: records as never });
   try {
@@ -84,6 +119,13 @@ test('duty and reminders require known adults, deduplicate, and limit opt-in to 
     assert.equal('delivery' in (state.reminders as Record<string, unknown>[])[0], false);
     assert.equal((state.entries as {type: string}[]).filter(entry => entry.type === 'reminder').length, 1);
   } finally { store.close(); }
+});
+
+test('CSV refuses a partial measurement read', async () => {
+  const {store,sessions,records}=fixture();
+  const household=createHousehold({store,sessions,records:{state:async()=>({...await records.state(),unavailableResources:['height']})} as never});
+  try {await assert.rejects(household.exportCsv(adult,{from:'2026-10-25',to:'2026-10-26'}),{status:503});}
+  finally {store.close();}
 });
 
 test('CSV export quotes fields and prefixes formula-leading values', async () => {
@@ -163,4 +205,22 @@ test('records use the real three-argument SessionService request contract', asyn
     assert.equal(result.status, 'saved');
     assert.equal(result.id, 'changes:55');
   } finally { store.close(); }
+});
+
+test('a failed handoff receipt leaves no assignment, history entry or pending save', () => {
+  const f = fixture();
+  f.store.putSetting('app','people',['Sage','Rowan']);
+  const household = createHousehold({...f,records:f.records as never});
+  const input = {operationId:op('68'),who:'Rowan',note:'Bring the bag'};
+  const finish = f.store.finishOperation;
+  try {
+    f.store.finishOperation = () => { throw new Error('Write failed'); };
+    assert.throws(() => household.saveDuty(adult,input),/Write failed/);
+    assert.equal(f.store.getSetting('app','duty'),null);
+    assert.equal(f.store.getOperation(input.operationId),null);
+    assert.deepEqual(f.store.listDutyHistory(),[]);
+    f.store.finishOperation = finish;
+    assert.equal(household.saveDuty(adult,input).status,'saved');
+    assert.equal(f.store.listDutyHistory().length,1);
+  } finally { f.store.close(); }
 });

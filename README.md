@@ -1,6 +1,6 @@
 # Little Days
 
-A private baby care log for feeds, sleep and diapers. It runs on your own computer, so the records stay with you. Adults in one household sign in on their phones with a shared passcode. Little Days adds a phone-first app on top of [Baby Buddy](https://github.com/babybuddy/babybuddy), which stores the records.
+A private baby care log for feeds, sleep and diapers. It runs on your own computer, so the records stay with you. Adults in one household sign in on their phones with a shared passcode. New installations store records, timers, photos and audio clips together in SQLite. [Earlier installations](#existing-baby-buddy-installations) keep using Baby Buddy until you choose to move.
 
 <p>
 <img src="docs/screenshots/home.png" width="190" alt="Home screen with Feed, Sleep and Diaper cards">
@@ -23,10 +23,11 @@ The screenshots show a made-up baby and made-up records.
 ```sh
 git clone https://github.com/jnkliberty/little-days.git
 cd little-days
+python3 install.py --dry-run
 python3 install.py
 ```
 
-The script asks 6 things, then builds and starts everything:
+The preview checks your Docker configuration without writing files. The installer then asks for six details.
 
 | Question | What to type |
 | --- | --- |
@@ -39,16 +40,12 @@ The script asks 6 things, then builds and starts everything:
 
 Then it runs these steps in order. It stops at the first failure and tells you which step failed.
 
-1. Start Baby Buddy and wait for its first set-up.
-2. Disable Baby Buddy's default administrator account, and check that its default password no longer works.
-3. Create one Baby Buddy account for each adult, with a long random password that only the app uses. Owners may stop and switch timers; caregivers may not.
-4. Set the household passcode.
-5. Run two checks that the app needs before it can save measurements: a unit round trip and a CSV export check. They use a temporary test child, which the script removes and confirms.
-6. Save the household settings.
-7. Start the app and the HTTPS proxy.
-8. Add your child.
+1. Create the household and roles in a new database. Only an owner can stop or switch timers.
+2. Set the passcode before the app starts.
+3. Start the app and Caddy for HTTPS.
+4. Sign in as an owner, save the child and check the saved name and birth date.
 
-A run with the images already downloaded took 34 seconds on a laptop. The first run also downloads three images, about 1 GB on disk.
+The installer refuses to replace an existing `.env` file or `data/` folder. It selects `compose.sqlite.yaml` through the `COMPOSE_FILE` line in `.env`. Run the commands below in the same folder.
 
 ## Open the app and log a feed
 
@@ -96,9 +93,33 @@ Copy `caddy-root.crt` first (see [HTTPS](#https)). Use the sample only on a thro
 | Reset the passcode (ends every sign-in) | `./reset-passcode.sh` |
 | Back up | `docker compose stop`, then copy the `data/` folder and `.env` somewhere private, then `docker compose up -d` |
 | Update | `git pull`, `docker compose build gateway`, `docker compose up -d` |
-| Start over | `docker compose down -v`, then delete `.env` and `data/` |
+| Restore | Stop the app. Restore the saved `data/` and `.env` into a **new** checkout of the same version. Run `docker compose up -d --build` there and check your records. |
 
-`data/` holds every record, every Baby Buddy password, and any cry audio clips you choose to record. Keep it private.
+Keep the backup private. It contains the household, session data, pictures, any saved clips and any configured provider keys. Close the app before copying the folder so the latest changes are included. Keep the original until the restored version has passed your checks.
+
+## Existing Baby Buddy installations
+
+A normal update leaves the old configuration in place. Keep using `docker compose` with the existing `.env` and `data/`. Do not run the installer again. If another program writes to Baby Buddy, keep the existing setup.
+
+Migration preserves each account's existing permissions, including any limits on timer controls. The new project is named `little-days-sqlite`. Remove any old `COMPOSE_PROJECT_NAME` override from the **new** checkout and shell. Caddy creates a separate certificate authority for local HTTPS. Follow [HTTPS](#https) again to trust the new root on each phone.
+
+### Optional move to SQLite
+
+1. Stop the old app with `docker compose stop`. Back up `.env` and the entire `data/` folder in a private location. Keep writes paused. In a separate private folder named `source/`, copy `data/babybuddy/` as `babybuddy-config/` and `data/gateway/` as `gateway-data/`.
+2. In a second checkout with no existing data, copy the saved `.env` and set `COMPOSE_FILE=compose.sqlite.yaml`. Keep the same time zone. Create an empty `data/gateway/` folder accessible only to the account that runs the app. Keep the source outside this checkout.
+3. Run these commands in the second checkout. Replace the source path and example time zone with your own.
+
+```sh
+python3 deploy/import_sqlite.py --source ../source --destination data/gateway/little-days.sqlite --dry-run
+python3 deploy/import_sqlite.py --source ../source --destination data/gateway/little-days.sqlite --apply
+python3 deploy/import_sqlite.py --source ../source --destination data/gateway/little-days.sqlite --apply
+python3 deploy/reconcile_sqlite.py --source ../source --database data/gateway/little-days.sqlite --zone America/Chicago --dry-run
+```
+
+The second import compares the existing file without replacing it. Reconciliation checks original IDs, timestamps, who saved each record, units, media and days beginning at midnight and 7 AM. **Stop on any error or difference.** Keep journal files intact. Never remove them to make a check pass.
+
+4. After a `PASS` result, run `docker compose config --services`. Expect only `gateway` and `caddy`. Start the new app with `docker compose up -d --build`. Check sign-in, recent records, timers and media before resuming care logging.
+5. Keep the old services stopped. If a check fails before any new write, stop the new app and restart the original from its original folder. After any new write, preserve the new database and reconcile the changes before switching back.
 
 ## Crying
 
@@ -154,18 +175,21 @@ Chat shows a short medical notice. The app does not give medical advice.
 
 ## If something goes wrong
 
-- **"This folder already has an install."** The script will not overwrite one. Use "Start over" above.
-- **Stopped at step N.** Read the last lines it printed. Fix that cause, use "Start over", and run `python3 install.py` again. Nothing after the failed step ran.
+- **"This folder already has an install."** The installer keeps the existing data intact. Use a new folder for a fresh installation.
+- **"This Docker project already has containers."** The installer found another SQLite installation, even if you stopped it. To retire a test installation, run `docker compose down` in its original folder. Keep that folder for recovery.
+- **Build interrupted.** The installer writes no household files until the image builds. Fix the build error and run the installer again.
+- **Stopped during setup.** The data folder may contain a partially initialized database. Keep the folder intact. If the app started, stop it with `docker compose down` from that folder. This keeps the data. Use a new folder for a fresh attempt.
 - **Port already in use.** Choose another port in the address, such as `https://localhost:8443`.
 - **Locked out of the passcode screen.** Wait 15 minutes, or run `docker compose restart gateway` to clear the lockout without ending active sign-ins. Run `./reset-passcode.sh` only if you forgot the passcode and want to replace it (that ends every sign-in).
 
 ## Develop
 
-To work on the code, clone the repository you are reading. Run both commands from the repository root:
+To work on the code, clone the repository you are reading. Use Node 24 to 26 and Python with pytest. Run from the repository root.
 
 ```sh
 (cd runtime && npm test)                                # server tests, Node 24 to 26
-python3 -m unittest discover -s deploy -p "test*.py"   # install and Baby Buddy script tests
+python3 -m pytest -q deploy                            # setup and data migration
+python3 runtime/test/phone-handoff.py                  # same WebKit check as CI, requires Playwright and OpenSSL
 ```
 
 Where the code is:
@@ -177,7 +201,7 @@ Where the code is:
 | `runtime/web/app.js` | The phone app: screens, forms and actions. |
 | `runtime/web/transport.js` | Every browser request to the gateway. |
 | `runtime/test/` | Server tests and the browser checks (`browser-checks.py`) with made-up data. |
-| `deploy/` | Scripts that run inside Baby Buddy. `install.py` runs them in order. |
+| `deploy/` | Import, reconciliation and tools for older installations. |
 
 ## License
 

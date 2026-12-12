@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { body, etagMatches, HttpError } from './http.ts';
-import { mapEvent } from './mapping.ts';
+import { mapEvent, mapBabyBuddyRecord } from './mapping.ts';
 import { windowQuery } from './records.ts';
 import type { Session } from './app.ts';
 import type { Operation, Store } from './store.ts';
 import type { SessionService } from './session.ts';
+import {entryVersion, requireEntryVersion, requireSettledEntry, withEntryLock} from './entry-version.ts';
 
 // 25 MB (owner, 2026-11-11). The browser shrinks phone photos first; this is the safety net for a file it cannot decode.
 const LIMIT = 25 * 1024 * 1024;
@@ -73,7 +74,7 @@ export async function photoForm(req: IncomingMessage) {
   return {operationId, event, bytes, mime, digest: createHash('sha256').update(bytes).digest('hex')};
 }
 
-export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {store: Store; sessions: SessionService; baseUrl: string; fetchImpl?: typeof fetch}) {
+export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch, requireVersions = false}: {store: Store; sessions: SessionService; baseUrl: string; fetchImpl?: typeof fetch; requireVersions?: boolean}) {
   function child(): PhotoConfig {
     const value = object(store.getSetting('app', 'child'));
     if (!value || !Number.isSafeInteger(value.id) || typeof value.slug !== 'string') throw new HttpError(409, 'Set up the child first.');
@@ -208,7 +209,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
     return {status: 'saved', operationId: operation.id, id: `children:${config.id}`};
   }
 
-  async function operation(session: Session, id: string): Promise<Record<string, unknown>> {
+  async function operationUnchecked(session: Session, id: string): Promise<Record<string, unknown>> {
     const saved = store.getOperation(id);
     if (!saved || saved.adult !== session.adult || !['photo', 'portrait'].includes(saved.resource)) throw new HttpError(404, 'Save not found.');
     if (saved.state !== 'pending' && saved.state !== 'finishing') return {status: saved.state, operationId: saved.id, ...(saved.babyBuddyId ? {id: saved.babyBuddyId} : {})};
@@ -253,7 +254,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
     if (target) {
       const {row, owner} = await editTarget(session, {id: `notes:${target}`}, config);
       const digest = typeof row.image === 'string' && row.image.trim() ? (await readImage(row.image)).digest : null;
-      return {owner, baselineIds: [], baseline: {note: row.note, time: row.time, digest}};
+      return {owner, baselineIds: [], baseline: {note: row.note, time: row.time, digest, version: entryVersion(row, store.getEventMetadata('notes', target))}};
     }
     if (portrait) {
       const before = await childRow(session, config);
@@ -310,6 +311,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
     if (!expected) return !target && prepared.resource === 'photo';
     if (target) {
       const row = object(await sessions.request(session.sessionId, {resource: 'notes', method: 'GET', id: target}));
+      if (typeof expected.version === 'string' && expected.version !== entryVersion(row, store.getEventMetadata('notes', target))) return false;
       if (!row || childId(row) !== prepared.config.id || !matchesNote({note: expected.note, time: expected.time}, row, prepared.config.id)) return false;
       if (expected.digest === null) return row.image == null || (typeof row.image === 'string' && !row.image.trim());
       if (typeof row.image !== 'string' || !row.image.trim()) return false;
@@ -322,7 +324,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
     return (await readImage(row.picture)).digest === expected.digest;
   }
 
-  async function upload(session: Session, input: PhotoInput, portrait = false): Promise<Record<string, unknown>> {
+  async function uploadUnchecked(session: Session, input: PhotoInput, portrait = false): Promise<Record<string, unknown>> {
     const prepared = prepareUpload(session, input, portrait);
     const existing = inputForOperation(input.operationId, session, prepared.resource);
     const replay = matchReplay(existing, session, prepared.resource, prepared.config.id, prepared.target, prepared.fields, input.digest);
@@ -330,7 +332,7 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
       if (!existing || existing.state !== 'pending') return replay;
       if (object(existing.metadata)?.attempted !== false) {
         if (prepared.resource === 'photo' && !prepared.target) return replay;
-        const checked = await operation(session, input.operationId);
+        const checked = await operationUnchecked(session, input.operationId);
         if (checked.status === 'saved') return checked;
         const baseline = await captureBaseline(session, prepared.config, prepared.target, portrait, prepared.fields);
         if (!await baselineStillMatches(session, prepared, existing)) return {status: 'pending', operationId: input.operationId, needsReview: true, conflict: true, error: 'The photo changed elsewhere. Review it before saving again.'};
@@ -424,5 +426,31 @@ export function createPhotos({store, sessions, baseUrl, fetchImpl = fetch}: {sto
     return {photos, nextOffset};
   }
 
+  function operation(session: Session, id: string): Promise<Record<string, unknown>> {
+    const saved = store.getOperation(id), target = object(saved?.intent)?.target;
+    return typeof target === 'string' ? withEntryLock(store, `notes:${target}`, () => operationUnchecked(session, id)) : operationUnchecked(session, id);
+  }
+  async function upload(session: Session, input: PhotoInput, portrait = false): Promise<Record<string, unknown>> {
+    prepareUpload(session, input, portrait);
+    const target = targetId(input.event, portrait);
+    if (!target) return uploadUnchecked(session, input, portrait);
+    return withEntryLock(store, `notes:${target}`, async () => {
+      const existing = store.getOperation(input.operationId);
+      if (!existing) {
+        requireSettledEntry(store, `notes:${target}`, input.operationId);
+        const config = child();
+        requirePermission(session, 'core.view_note');
+        requirePermission(session, 'core.change_note');
+        if (!requireVersions && input.event.version === undefined) return uploadUnchecked(session, input, portrait);
+        let row;
+        try { row = (await editTarget(session, input.event, config)).row; }
+        catch (error) { if (error instanceof HttpError && error.status === 404) requireEntryVersion(`notes:${target}`, input.event.version, null, requireVersions); throw error; }
+        const metadata = store.getEventMetadata('notes', target);
+        const current = {...mapBabyBuddyRecord('notes', row, object(metadata?.metadata), new Date(), metadata?.adult || 'Unknown'), version: entryVersion(row, metadata)};
+        requireEntryVersion(`notes:${target}`, input.event.version, current, requireVersions);
+      }
+      return uploadUnchecked(session, input, portrait);
+    });
+  }
   return {upload, send, list, operation};
 }

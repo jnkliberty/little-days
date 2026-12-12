@@ -824,6 +824,7 @@ def log_fixture(browser, base, state, kind="feed", start="2026-11-08T03:55:10.00
     local_start = start_dt.astimezone(MX)
     minute = (local_start.day - 8) * 1440 + local_start.hour * 60 + local_start.minute + local_start.second / 60
     entry = {"id": "sleep:42" if kind == "sleep" else "feedings:42", "type": kind, "t": minute, "dur": (end_dt - start_dt).total_seconds() / 60, "side": "L", "nap": True, "by": "Fake parent", "note": "Fake note"}
+    entry["version"] = "original"
     local["entries"] = [entry]
     sent, mode = [], {"status": 200, "error": "", "lost": False}
 
@@ -847,7 +848,7 @@ def log_fixture(browser, base, state, kind="feed", start="2026-11-08T03:55:10.00
         if mode["lost"]:
             return route.abort()
         if mode["status"] != 200:
-            return route.fulfill(status=mode["status"], json={"error": mode["error"]})
+            return route.fulfill(status=mode["status"], json={"error": mode["error"], **mode.get("details", {})})
         route.fulfill(json={"status": "saved", "operationId": req.post_data_json["operationId"], "state": local})
 
     page.route("**/api/**", api_route)
@@ -909,7 +910,25 @@ def audit_edit_errors(page, local, entry, sent, mode):
 
 def audit_edit_expected(page, local, entry, sent, mode):
     body = log_save(page, sent)["event"]
+    assert body["version"] == "original"
     assert body.get("expected") == {"start": "2026-11-08T03:55:10.000Z", "end": "2026-11-08T04:00:50.000Z"}, body
+
+
+def audit_stale_draft(page, local, entry, sent, mode):
+    field = page.locator('[data-fid="editNote"]')
+    field.fill("My draft")
+    current = {**entry, "version": "other", "note": "Saved elsewhere"}
+    local["entries"] = [current]
+    page.evaluate("syncFamily()")
+    mode.update({"status": 409, "error": "Changed", "details": {"code": "stale_entry", "id": entry["id"], "current": current}})
+    body = log_save(page, sent)["event"]
+    assert body["version"] == "original" and body["note"] == "My draft", body
+    assert field.input_value() == "My draft" and field.is_editable()
+    assert page.locator('[data-sheet] [data-act="save"]').is_disabled()
+    assert "draft" in page.locator('[data-status]').inner_text()
+    assert page.evaluate("S.entries[0].note") == "Saved elsewhere"
+    field.fill("My revised draft")
+    assert len(sent) == 1 and field.input_value() == "My revised draft"
 
 
 def audit_edit_date_move(page, local, entry, sent, mode):
@@ -930,7 +949,7 @@ def audit_split_clocks(page, local, entry, sent, mode):
     log_clock(page, "slept", "1:25", "AM")
     body = log_save(page, sent)
     assert body["url"].endswith("/api/events/sleep%3A42/split")
-    assert body["split"] == {"wokeAt": "2026-11-08T07:15:00.000Z", "sleptAt": "2026-11-08T07:25:00.000Z", "expected": {"start": "2026-11-08T04:30:00.000Z", "end": "2026-11-08T11:10:00.000Z"}}, body
+    assert body["split"] == {"version": "original", "wokeAt": "2026-11-08T07:15:00.000Z", "sleptAt": "2026-11-08T07:25:00.000Z", "expected": {"start": "2026-11-08T04:30:00.000Z", "end": "2026-11-08T11:10:00.000Z"}}, body
     page.evaluate("() => {act('edit','sleep:42');render();}")
     log_split(page)
     log_clock(page, "woke", "2:00", "AM")
@@ -991,6 +1010,7 @@ def audit_edit_delete(page, local, entry, sent, mode):
         page.locator('.confirm [data-act="delete-confirm-go"]').click()
         page.wait_for_function("!S.busy")
         assert not native_dialogs and sent[-1]["method"] == "DELETE" and sent[-1]["url"].endswith(entry["id"].replace(":", "%3A"))
+        assert sent[-1]["version"] == "original"
     finally:
         page.remove_listener("dialog", on_dlg)
     page.evaluate("id => {S.permissions.resources[id.split(':')[0]].delete=false;act('edit',id);render();}", entry["id"])
@@ -1069,6 +1089,7 @@ def audit_log_edits(browser, base, state):
              ("N2 Log search ignores exact-time fields and finds note words", audit_r2_search, {}),
              ("B2 an entry ended eight seconds ago can save", audit_recent_edit, {}),
              ("B3 refused edits keep the form and sign-in", audit_edit_errors, {}),
+             ("a background refresh cannot replace the draft or change its original version", audit_stale_draft, {}),
              ("B4 overnight split clocks and expected", audit_split_clocks, overnight),
              ("B4 short split defaults and hidden button", audit_short_split, short),
              ("B5 edits send the loaded expected range", audit_edit_expected, {}),

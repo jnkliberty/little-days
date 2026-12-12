@@ -1,7 +1,7 @@
 Little Days uses these third-party works. Each keeps its own license.
 
 1. Baby Buddy 2.11.0
-   Little Days stores its records in Baby Buddy. It runs the unchanged LinuxServer.io container image named
+   Earlier installations store their records in Baby Buddy and run the unchanged LinuxServer.io container image named
    in compose.yaml. Little Days does not copy or modify Baby Buddy code.
    Source: https://github.com/babybuddy/babybuddy
    License text, copied from the LICENSE file inside that image:

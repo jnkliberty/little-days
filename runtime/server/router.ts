@@ -1,6 +1,7 @@
 import { HttpError, json, jsonBody } from './http.ts';
 import { logRefusal, photoForm } from './photos.ts';
 import type { DomainHandler, Session } from './app.ts';
+import type { LocalServices } from './local.ts';
 import type { Store } from './store.ts';
 import type { createRecords } from './records.ts';
 import type { createTimers } from './timers.ts';
@@ -11,7 +12,7 @@ import type { createAI } from './ai.ts';
 import type { AlertService } from './alerts.ts';
 import { createCries } from './cries.ts';
 
-type Services = {store: Store; records: ReturnType<typeof createRecords>; timers: ReturnType<typeof createTimers>; photos: ReturnType<typeof createPhotos>; household: ReturnType<typeof createHousehold>; care: ReturnType<typeof createCare>; ai?: ReturnType<typeof createAI>; cries?: ReturnType<typeof createCries>; alerts?: AlertService};
+type Services = {store: Store; records: ReturnType<typeof createRecords> | LocalServices['records']; timers: ReturnType<typeof createTimers> | LocalServices['timers']; photos: ReturnType<typeof createPhotos> | LocalServices['photos']; household: ReturnType<typeof createHousehold>; care: ReturnType<typeof createCare>; ai?: ReturnType<typeof createAI>; cries?: ReturnType<typeof createCries>; alerts?: AlertService};
 
 export function createRouter({store, records, timers, photos, household, care, ai, cries, alerts}: Services) {
   // Built on first use, so a test that builds a router with no store still works.
@@ -20,6 +21,7 @@ export function createRouter({store, records, timers, photos, household, care, a
     const from = url?.searchParams.get('from'), to = url?.searchParams.get('to');
     const base = await household.state(session, from && to ? {from, to} : undefined);
     const active = base.child ? await timers.active(session) : {};
+    if ('pendingOperations' in active) return {...base, ...active};
     const pendingOperations = store.pendingOperations(session.adult).map(op => {
       const metadata = op.metadata as Record<string, unknown> | null;
       const event = op.requestBody as Record<string, unknown> | null;

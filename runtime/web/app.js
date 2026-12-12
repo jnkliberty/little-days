@@ -90,6 +90,7 @@ const W = {
   developmentNote: ['General information, not a developmental screening. If you have concerns or your baby loses a skill, talk with your doctor.', 'Información general, no es una evaluación del desarrollo. Si algo le preocupa o su bebé pierde una habilidad, hable con su médico.'], tabsAria: ['Sections', 'Secciones'], language:['Language','Idioma'], loginRequired:['Choose a household member.','Elija a una persona de la familia.'], loginFailed:['Selection failed. Choose a household member.','No se pudo elegir. Seleccione a una persona de la familia.'],signInEnded:['Your sign-in ended. Enter the household passcode.','Su sesión terminó. Escriba el código de la casa.'],passcodeTitle:['Household passcode','Código de la casa'],passcodeLabel:['Passcode','Código'],passcodeWrong:['That passcode is not right.','Ese código no es correcto.'],passcodeAgain:['Sign-in failed. Enter the household passcode again.','No se pudo entrar. Escriba el código de la casa otra vez.'], signInEndedPick:['Your sign-in ended. Choose your name.','Su sesión terminó. Elija su nombre.'], pickAgain:['Sign-in failed. Choose your name again.','No se pudo entrar. Elija su nombre otra vez.'],passcodeWait:['Too many wrong passcodes. Try again in 15 minutes.','Demasiados códigos incorrectos. Inténtelo de nuevo en 15 minutos.'],passcodeNotSet:['This app has no passcode yet. Ask the person who set it up.','Esta app aún no tiene código. Pregunte a quien la instaló.'],saveAgain:['Signed in. Your last change was not saved. Try it again.','Sesión iniciada. Su último cambio no se guardó. Inténtelo otra vez.'], setupTitle:['Add your baby','Agregue a su bebé'], firstName:['Baby’s first name','Nombre de la bebé'], birthDate:['Birth date (required)','Fecha de nacimiento (obligatoria)'], dueDate:['Due date (optional)','Fecha prevista de parto (opcional)'], saveChild:['Save baby','Guardar bebé'],
   setupInvalid:['Enter the baby’s first name and a birth date from the last 3 years.','Escriba el nombre del bebé y una fecha de nacimiento de los últimos 3 años.'],
   stopPending:['Stopped. Tap Undo to keep the timer running.','Detenido. Toque Deshacer para seguir con el temporizador.'],
+  recordsUnavailable:['Some measurements could not refresh. Saved care records are still available.','No se pudieron actualizar algunas medidas. Los registros de cuidado guardados siguen disponibles.'],
   waitUndo:['Wait a few seconds: the last stop can still be undone.','Espere unos segundos: todavía puede deshacer el último temporizador detenido.'],
   hintMilk:['Choose Breast milk or Formula to save.','Elija Leche materna o Fórmula para guardar.'], hintAmount:['Add an amount to save.','Agregue una cantidad para guardar.'], hintSide:['Choose Left or Right to save.','Elija Izquierdo o Derecho para guardar.'], hintDuration:['Enter how many minutes it lasted to save.','Escriba cuántos minutos duró para guardar.'], hintNap:['Choose Nap or Night sleep to continue.','Elija Siesta o Sueño nocturno para continuar.'], hintGeneric:['Fill in the required fields to save.','Complete los campos obligatorios para guardar.'], waitingProfile:['Waiting for an adult who can set up the baby profile.','Se espera a una persona adulta que pueda configurar el perfil del bebé.'], logout:['Choose person','Elegir persona'],
   loading:['Loading your family data…','Cargando los datos de su familia…'], connectionError:['Connection problem','Problema de conexión'], tryAgain:['Check your connection and try again.','Revise su conexión e inténtelo de nuevo.'], retry:['Retry','Reintentar'], retrySame:['The server did not find this request. Retry the same save.','El servidor no encontró esta solicitud. Reintente el mismo guardado.'], signIn:['Choose a person','Elegir persona'], signInGo:['Continue','Continuar'], username:['Person','Persona'], photosEmpty:['No photos have been added.','Todavía no se agregan fotos.'], change: ['Change', 'Cambiar'], saving:['Saving…','Guardando…'],saveFailed:['The server did not save this entry. Your draft is still open.','El servidor no guardó este registro. Su borrador sigue abierto.'],cancelled:['Save cancelled.','Se canceló el guardado.'],unknownSave:['The server returned an unknown save status. Nothing is marked saved.','El servidor devolvió un estado desconocido. No se marcó como guardado.'],pollFailed:['Could not check the save yet.','Todavía no se pudo comprobar el guardado.'],started:['Timer started.','Temporizador iniciado.'],undone:['Undone.','Deshecho.'],portraitSaved:['Portrait saved.','Retrato guardado.'],reminderLimited:['Reminder saved.','Recordatorio guardado.'],
@@ -216,7 +217,7 @@ let homeReads=new Set(),homeDays=new Map(),homeReadAttempts=new Map(),homeReadin
 const stateOwner=me=>String(typeof me==='object'?(me?.id||personName(me)):personName(me));
 const hasNewAccountOrChild=state=>stateOwner(state.me)!==meKey()||String(state.child?.id||'')!==String(S.child?.id||'');
 const hasNewIdentity=state=>hasNewAccountOrChild(state)||state.child?.birthDate!==S.child?.birthDate;
-const views=permissions=>['children','feedings','changes','sleep','weight','height','tummy-times','notes'].map(name=>permissions?.resources?.[name]?.view===true).join();
+const views=permissions=>['children','feedings','changes','sleep','weight','height','head-circumference','tummy-times','notes'].map(name=>permissions?.resources?.[name]?.view===true).join();
 function resetHomeEvidence(){
   homeScope++;homeReads=new Set();homeDays=new Map();homeReadAttempts=new Map();homeReading=null;homeGrowthAt=0;homeGrowthDay='';
 }
@@ -283,7 +284,7 @@ function applyServerData(state,authoritative=false) {
   const shared=ticket.seq>replyOrder.shared;
   const newIdentity=hasNewIdentity(state),newViews=views(state.permissions)!==views(S.permissions);
   if(!shared&&(newIdentity||newViews))return 'stale';
-  if(newIdentity||newViews){resetHomeEvidence();factSwipe=null;S.growthRequest++;S.growthEntries=[];S.growthUnavailable=[];S.growthLoading=false;S.growthLoaded=false;}
+  if(newIdentity||newViews){resetHomeEvidence();factSwipe=null;S.growthRequest++;S.growthEntries=[];S.growthUnavailable=[];S.growthFailed=[];S.growthLoading=false;S.growthLoaded=false;}
   if(shared){applyIdentity(state);replyOrder.shared=ticket.seq;}
   syncDayAxis(today);S.homeAccessBlocked=false;
   const entries=applyEntries(state,ticket.seq,today,serverDay,offset);
@@ -324,7 +325,9 @@ function applyEntries(state,seq,today,serverDay,offset) {
   const newer=day=>replyOrder.days.get(keyOfDay(day))>=seq,mine=new Set();
   for(let day=lo;day<hi;day++)if(!newer(day))mine.add(day);
   for(const e of incoming)if(!newer(dayOf(e.t)))mine.add(dayOf(e.t));
-  const kept=S.entries.filter(e=>e.type==='reminder'||!(dayOf(e.t)>=lo&&dayOf(e.t)<hi&&mine.has(dayOf(e.t)))),taken=incoming.filter(e=>mine.has(dayOf(e.t)));
+  const failed=new Set(state.unavailableResources||[]);
+  const denied=new Set(Object.entries(state.resourceStatus||{}).filter(([,status])=>status==='denied').map(([resource])=>resource));
+  const kept=S.entries.filter(e=>!denied.has(String(e.id).split(':')[0])&&(e.type==='reminder'||failed.has(String(e.id).split(':')[0])||!(dayOf(e.t)>=lo&&dayOf(e.t)<hi&&mine.has(dayOf(e.t))))),taken=incoming.filter(e=>mine.has(dayOf(e.t)));
   const byId=new Map([...kept,...taken].map(e=>[String(e.id),e]));
   // A measurement added, changed or removed on a day loaded before (another adult's save) makes the growth history out of date.
   const seen=new Set([...mine].filter(day=>replyOrder.days.has(keyOfDay(day))));
@@ -335,11 +338,14 @@ function applyEntries(state,seq,today,serverDay,offset) {
   for(const day of mine){
     const key=keyOfDay(day);
     replyOrder.days.set(key,seq);
-    if(day>=lo&&day<hi)homeReads.add(key);
+    if(day>=lo&&day<hi){if(failed.size)homeReads.delete(key);else homeReads.add(key);}
   }
   return mine.size>0;
 }
 function applySharedFields(state,today,offset) {
+  S.unavailableResources=state.unavailableResources||[];
+  S.sampleMode=state.sampleMode===true;
+  S.sampleReadOnly=S.sampleMode&&state.sampleReadOnly===true;
   const timerAt=timer=>{
     if(!offset||!Number.isFinite(timer?.t0))return timer;
     const instant=Date.parse(timer.startedAt),start=Number.isFinite(instant)?localClock(timer.startedAt):null;
@@ -355,7 +361,8 @@ function applySharedFields(state,today,offset) {
   S.run=state.run===undefined?S.run:timerAt(state.run);S.sleepRun=state.sleepRun===undefined?S.sleepRun:timerAt(state.sleepRun);S.pumpRun=state.pumpRun===undefined?S.pumpRun:timerAt(state.pumpRun);S.timers=Array.isArray(state.timers)?state.timers.map(timerAt):[];S.preferences=state.preferences||{};S.permissions=state.permissions||{};S.dutyNote=state.dutyNote||'';S.dutyNoteBy=state.dutyNoteBy||state.dutyNoteAuthor||'';
   const id=String(typeof S.me==='object'?(S.me.id||personName(S.me)):personName(S.me));
   S.units[id]=S.preferences.units==='us'?'us':'metric';{const saved=S.preferences.lang||S.preferences.language;S.lang=saved==='es'||saved==='en'?saved:DEFAULT_LANG;}S.pal=S.preferences.palette||'Sorbet';S.night=!!S.preferences.night;
-  S.duty=personName(S.people.find(p=>p.onDuty||p.on_duty)||S.me)||'';
+  S.duty=personName(S.people.find(p=>p.onDuty||p.on_duty))||'';S.dutyVersion=state.dutyVersion||null;
+  S.pendingStops=state.pendingStops||[];
   S.loadedDay=todayISO();
   queueMicrotask(()=>void loadDailyDevelopment());
   queueMicrotask(()=>void checkAiAvailability());
@@ -386,7 +393,8 @@ async function loadDailyDevelopment(){
 function loadServerState(state) {
   S.foodRequest=(S.foodRequest||0)+1;S.foodEntries=[];S.foodLoading=false;S.foodError=false;
   applyServerData(state,true);  // a full load: no write result or older reply can make it stale
-  S.growthRequest++;S.growthEntries=[];S.growthUnavailable=[];S.growthLoading=false;S.growthError=false;S.growthLoaded=false;homeGrowthAt=0;
+  S.trendsLoaded=false;
+  S.growthRequest++;S.growthEntries=[];S.growthUnavailable=[];S.growthFailed=[];S.growthLoading=false;S.growthError=false;S.growthLoaded=false;homeGrowthAt=0;
   S.day=0;S.sheet=null;S.toast=null;S.loadedDay=todayISO();S.auth=S.child?'ready':'setup';S.message='';
   if(S.auth==='setup'&&S.pendingChildSetup)S.setupDraft={firstName:S.pendingChildSetup.firstName||'',birthDate:S.pendingChildSetup.birthDate||'',dueDate:S.pendingChildSetup.dueDate||'',_operationId:S.pendingChildSetup.operationId};
   resumePendingOperations(state.pendingOperations);
@@ -440,6 +448,7 @@ function refreshHomeEvidence(afterWrite=false){
           if(ticket.seq>replyOrder.shared){blockHomeEvidence();renderHomeCard();void pollFamily();}
           break;
         }
+        if(state.unavailableResources?.length)throw new Error(t('recordsUnavailable'));
         const records=Array.isArray(state.entries)?state.entries:[];
         const serverDay=validDate(state.today)?state.today:today;
         const buckets=new Map(dates.map(date=>[date,[]]));
@@ -513,12 +522,14 @@ async function loadDayRange(first,last,force=false,again=true){
     const outcome=applyServerData(state);
     if(outcome==='stale'){unmark();if(again)return loadDayRange(first,last,force,false);return;}
     if(outcome==='applied')resumePendingOperations(state.pendingOperations);
+    if(state.unavailableResources?.length)unmark();
     render();
   }catch(error){unmark();S.message=error.message||t('tryAgain');render();}
 }
 const loadTimelineOneDay=(day,force=false)=>loadDayRange(day,day,force);
-async function loadTrendRange(){const {from,to}=trendRange();if(S.trendsLoading)return;S.trendsLoading=true;S.trendsError=false;render();try{const state=await LittleDaysAPI.state(from,to);state.__range={from,to};applyServerData(state);}catch{S.trendsError=true;}finally{S.trendsLoading=false;render();}}
+async function loadTrendRange(){const {from,to}=trendRange();if(S.trendsLoading)return;const hadErr=S.trendsError;S.trendsLoading=true;S.trendsError=false;if(!S.trendsLoaded||hadErr)render();try{const state=await LittleDaysAPI.state(from,to);state.__range={from,to};applyServerData(state);if(state.unavailableResources?.length)throw new Error('incomplete');S.trendsLoaded=true;}catch{S.trendsError=true;}finally{S.trendsLoading=false;render();}}
 async function loadGrowthHistory() {
+  if(S.sampleReadOnly)return;
   if(growthPending&&growthPending===S.growthRequest)return;
   const request=++S.growthRequest,owner=meKey(),child=String(S.child?.id||'');
   growthPending=request;
@@ -526,8 +537,23 @@ async function loadGrowthHistory() {
   S.growthLoading=S.growthEntries.length===0;S.growthError=false;
   if(S.tab==='charts')render();
   const current=()=>request===S.growthRequest&&S.auth==='ready'&&owner===meKey()&&child===String(S.child?.id||'');
-  try{const data=await LittleDaysAPI.growth();if(!current())return;if(data.childId!=null&&String(data.childId)!==child)throw new Error('Growth data belongs to a different child');S.growthEntries=Array.isArray(data.entries)?data.entries:[];S.growthUnavailable=Array.isArray(data.unavailable)?data.unavailable:[];S.growthLoaded=true;}
-  catch{if(current()){S.growthEntries=[];S.growthLoaded=false;S.growthError=true;homeGrowthAt=Date.now()+15000;}}
+  try{
+    const data=await LittleDaysAPI.growth();
+    if(!current())return;
+    if(data.childId!=null&&String(data.childId)!==child)throw new Error('Growth data belongs to a different child');
+    S.growthUnavailable=Array.isArray(data.unavailable)?data.unavailable:[];
+    S.growthFailed=(data.failedResources||[]).filter(name=>resourceAllowed(name));
+    const cached=S.growthEntries.filter(e=>S.growthFailed.includes(String(e.id).split(':')[0]));
+    S.growthEntries=[...(data.entries||[]),...cached];
+    S.growthLoaded=!S.growthFailed.length;
+    if(!S.growthLoaded)homeGrowthAt=Date.now()+15000;
+  }
+  catch(error){
+    if(!current())return;
+    S.growthEntries=[];S.growthFailed=[];S.growthLoaded=false;
+    if(error?.status===401){await signInAgain(false);return;}
+    S.growthError=true;homeGrowthAt=Date.now()+15000;
+  }
   finally{if(growthPending===request)growthPending=0;if(current()){S.growthLoading=false;if(S.tab==='charts')render();else renderHomeCard();}}
 }
 async function submitChild(draft){
@@ -689,9 +715,9 @@ const COLS = ['yellow', 'green', 'brown', 'black', 'red', 'pale'];
 /* ---------- state and clock ---------- */
 // English unless the person picks Español in Settings; the phone's language does not decide.
 const DEFAULT_LANG = 'en';
-const S = {chartSource: 'feeds', pal: 'Sorbet', lang: DEFAULT_LANG, night: false, view: 'phone', tab: 'home', me: '', duty: '', people: [], child: null, pendingChildSetup:null, preferences: {}, sheet: null, toast: null, units: {}, day: 0, chart: 'day', photoId: null, portrait:null, portraitDraft:null, portraitError:false, run: null, sleepRun: null, pumpRun:null,timers:[], entries: [], upcomingAppointments:[], drafts:{}, search:'',filter:'all', message:'', auth:'loading',busy:false,pendingOps:{},pendingSheetOperation:null,retrySame:null,retryLabel:'',retryAction:null,careData:null,careLoading:false,careConfirmPending:null,careOptInPending:null,careRevokePending:{},trendsLoading:false,trendsError:false,growthEntries:[],growthUnavailable:[],growthLoading:false,growthError:false,growthRequest:0,growthMeasure:'weight',chartDetail:null};
-const todayISO = () => {const p=new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return `${p.find(x=>x.type==='year').value}-${p.find(x=>x.type==='month').value}-${p.find(x=>x.type==='day').value}`;};
-const nowM = () => { const p=new Intl.DateTimeFormat('en-GB',{timeZone:LittleDaysZone.get(),hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()); return +(p.find(x=>x.type==='hour')?.value||0)*60 + +(p.find(x=>x.type==='minute')?.value||0); };
+const S = {chartSource: 'feeds', pal: 'Sorbet', lang: DEFAULT_LANG, night: false, view: 'phone', tab: 'home', me: '', duty: '', people: [], child: null, pendingChildSetup:null, preferences: {}, sheet: null, toast: null, units: {}, day: 0, chart: 'day', photoId: null, portrait:null, portraitDraft:null, portraitError:false, run: null, sleepRun: null, pumpRun:null,timers:[], entries: [], upcomingAppointments:[], drafts:{}, search:'',filter:'all', message:'', auth:'loading',busy:false,pendingOps:{},pendingSheetOperation:null,retrySame:null,retryLabel:'',retryAction:null,careData:null,careLoading:false,careConfirmPending:null,careOptInPending:null,careRevokePending:{},trendsLoading:false,trendsLoaded:false,trendsError:false,growthEntries:[],growthUnavailable:[],growthLoading:false,growthError:false,growthRequest:0,growthMeasure:'weight',chartDetail:null};
+const todayISO = () => {const p=(LittleDaysZone.fmt?LittleDaysZone.fmt('day'):new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit'})).formatToParts(new Date());return `${p.find(x=>x.type==='year').value}-${p.find(x=>x.type==='month').value}-${p.find(x=>x.type==='day').value}`;};
+const nowM = () => { const p=(LittleDaysZone.fmt?LittleDaysZone.fmt('min'):new Intl.DateTimeFormat('en-GB',{timeZone:LittleDaysZone.get(),hour:'2-digit',minute:'2-digit',hourCycle:'h23'})).formatToParts(new Date()); return +(p.find(x=>x.type==='hour')?.value||0)*60 + +(p.find(x=>x.type==='minute')?.value||0); };
 function timerElapsed(timer){const started=Date.parse(timer?.startedAt||'');return Number.isFinite(started)?Math.max(0,(Date.now()-started)/60000):Math.max(0,nowM()-(timer?.t0??nowM()));}
 S.factId='';resetChat();
 let ID = 100, SID = 100, toastTimer = null;
@@ -756,7 +782,51 @@ const kindWord = k => k === 'W' ? t('wet') : k === 'D' ? t('dirty') : t('both');
 
 const EASE_OUT='cubic-bezier(0.23, 1, 0.32, 1)',EASE_IN_OUT='cubic-bezier(0.77, 0, 0.175, 1)';
 const rubberband=(over,dim)=>dim?(over*dim*0.55)/(dim+0.55*Math.abs(over)):0;
+// Rolling 100 ms pointer velocity tracker (px/s). Returns 0 when the finger paused (> 80 ms) or events fired synchronously.
+function pushSample(d,x,y){
+  const t=performance.now(),s=d.samples||(d.samples=[]);
+  s.push({x,y,t});
+  while(s.length>2&&t-s[0].t>100)s.shift();
+}
+function trailingVelocity(d){
+  const s=d?.samples;if(!s||s.length<2)return {vx:0,vy:0};
+  const last=s[s.length-1];
+  if(performance.now()-last.t>80)return {vx:0,vy:0};
+  let first=s[0];
+  for(let i=s.length-2;i>=0;i--){first=s[i];if(last.t-first.t>=32)break;}
+  const dt=(last.t-first.t)/1000;
+  return dt>0.004?{vx:(last.x-first.x)/dt,vy:(last.y-first.y)/dt}:{vx:0,vy:0};
+}
+const project=(v,rate=0.992)=>(v/1000)*rate/(1-rate);
+// Analytical damped spring driven by rAF (frame-rate independent). Calling .cancel() stops silently without invoking onComplete.
+function runSpring({from,to,velocity=0,response=0.22,damping=1,tol=0.5,onUpdate,onComplete}){
+  if(factMotion.matches||document.hidden){onUpdate(to);onComplete?.();return {pos:to,vel:0,cancel(){}};}
+  const w=(2*Math.PI)/Math.max(0.05,response),z=Math.max(0.2,Math.min(1,damping)),x0=from-to,v0=velocity;
+  const wd=z<1?w*Math.sqrt(1-z*z):0,B=z<1?(v0+z*w*x0)/wd:v0+w*x0;
+  const t0=performance.now();
+  const ctrl={pos:from,vel:v0,raf:0,cancelled:false,cancel(){if(this.cancelled)return;this.cancelled=true;if(this.raf)cancelAnimationFrame(this.raf);this.raf=0;}};
+  const step=now=>{
+    if(ctrl.cancelled)return;
+    const t=Math.max(0,(now-t0)/1000);
+    let x,v;
+    if(z>=1){const e=Math.exp(-w*t);x=e*(x0+B*t);v=e*(v0-w*B*t);}
+    else{const e=Math.exp(-z*w*t),c=Math.cos(wd*t),s=Math.sin(wd*t);x=e*(x0*c+B*s);v=e*((B*wd-z*w*x0)*c-(x0*wd+z*w*B)*s);}
+    ctrl.pos=to+x;ctrl.vel=v;
+    if(t>1.2||(Math.abs(x)<tol&&Math.abs(v)<25)){
+      ctrl.pos=to;ctrl.vel=0;ctrl.raf=0;onUpdate(to);onComplete?.();return;
+    }
+    onUpdate(ctrl.pos);
+    ctrl.raf=requestAnimationFrame(step);
+  };
+  onUpdate(from);
+  ctrl.raf=requestAnimationFrame(step);
+  return ctrl;
+}
+let pendingDragRender=false,formDismissing=false,toastDrag=null;
+const holdingRender=()=>!!rowDrag||formDrag?.on||formDismissing||toastDrag?.on;
+const flushDragRender=()=>{if(pendingDragRender&&!holdingRender())render();};
 const factMotion=matchMedia('(prefers-reduced-motion: reduce)'),factHover=matchMedia('(hover: hover) and (pointer: fine)');
+const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FACT_TEXT_MS=7000,FACT_GRAPH_MS=12000;
 let factMoved=false,factPaused=false,factTimer=null,factTimerId='',factTimerGraph=false,factTimerTotal=FACT_TEXT_MS,factTimerElapsed=0,factTimerStarted=0,factRedraw=false,factSwipeFacts=null;
 
@@ -821,13 +891,14 @@ function weekViz(v){
 // Forecast (look approved 2026-11-21, round 2): a time line from shortly before now to past the window, hour labels under it, the
 // window a box in the care tint (gray once passed), now the thin gray tick of the bottle drawing with "Now" under it.
 function forecastViz(v,label){
-  const a=Math.floor((Math.min(v.now,v.from)-15)/30)*30,b=Math.ceil((Math.max(v.now,v.to)+45)/30)*30,x=m=>(m-a)/(b-a)*280;
+  const now=Math.floor(v.now);
+  const a=Math.floor((Math.min(now,v.from)-15)/30)*30,b=Math.ceil((Math.max(now,v.to)+45)/30)*30,x=m=>(m-a)/(b-a)*280;
   const x0=x(v.from),x1=Math.max(x(v.to),x0+16),pct=m=>`left:${(x(m)/2.8).toFixed(1)}%`;
-  const step=60*Math.ceil((b-a)/300),hours=[];for(let h=Math.ceil(a/step)*step;h<=b;h+=step)if(Math.abs(x(h)-x(v.now))>44&&x(h)>16&&x(h)<264)hours.push(h);
+  const step=60*Math.ceil((b-a)/300),hours=[];for(let h=Math.ceil(a/step)*step;h<=b;h+=step)if(Math.abs(x(h)-x(now))>44&&x(h)>16&&x(h)<264)hours.push(h);
   return `<svg class="fc-draw" viewBox="0 0 280 32" role="img" aria-label="${label}" focusable="false"><line class="fc-axis" x1="0" y1="16" x2="280" y2="16"/>`
     +`<rect class="fc-win${v.passed?' past':''}" x="${x0.toFixed(1)}" y="5" width="${(x1-x0).toFixed(1)}" height="22" rx="6"/>`
-    +`<line class="now-tick" x1="${x(v.now).toFixed(1)}" x2="${x(v.now).toFixed(1)}" y1="0" y2="32" vector-effect="non-scaling-stroke"/></svg>`
-    +`<div class="fc-foot" aria-hidden="true">${hours.map(h=>`<span style="${pct(h)}">${axisH(((h/60)%24+24)%24).replace(/ /g,' ')}</span>`).join('')}<span class="val" style="${pct(v.now)}">${t('fcNow')}</span></div>`;
+    +`<line class="now-tick" x1="${x(now).toFixed(1)}" x2="${x(now).toFixed(1)}" y1="0" y2="32" vector-effect="non-scaling-stroke"/></svg>`
+    +`<div class="fc-foot" aria-hidden="true">${hours.map(h=>`<span style="${pct(h)}">${axisH(((h/60)%24+24)%24).replace(/ /g,' ')}</span>`).join('')}<span class="val" style="${pct(now)}">${t('fcNow')}</span></div>`;
 }
 // A clock time from minutes, with or without AM/PM ("3:10", "3:40 PM"; Spanish "3:40 p. m."), kept on one line.
 const fcClock=(m0,period=true)=>{const m=((Math.round(m0)%1440)+1440)%1440,h=Math.floor(m/60),p=h<12?(S.lang==='es'?'a. m.':'AM'):(S.lang==='es'?'p. m.':'PM');return `${h%12||12}:${pad(m%60)}${period?` ${p}`:''}`;};
@@ -853,22 +924,43 @@ const noteMark=f=>f.noteMark==='nurse'?'<svg class="note-mark" viewBox="0 0 16 1
 const factFigure=f=>f.headline?`<p class="fact-figure${f.big?' big':''}">${esc(keepUnits(f.headline).replace(/ · /g,' · '))}</p>`:'';
 const factNote=f=>f.note?`<p class="fact-note">${noteMark(f)}${esc(keepUnits(f.note))}</p>`:'';
 const factLook=f=>factFigure(f)+factNote(f)+(f.viz?`<div class="fact-viz">${factViz(f)}</div>`:'');
+function factContentInner(fact,askOn,withId=true){
+  const [,art]=FACT_LOOK[fact?.topic]||['c-plain','sprout'];
+  const title=fact?.title||t('factEmpty'),body=fact?.body||t('factEmptyBody'),refs=factRefs(fact);
+  return `${iconBlock(art)}<h2${withId?' id="fact-title"':''}>${esc(title)}</h2>${askOn?`<button type="button" class="ask-pill" data-act="ask-ai"${fact?.kind==='forecast'?' data-arg="forecast"':''} aria-label="${t('askAbout',esc(babyName()))}">${glyph('spark')}${t('askShort')}</button>`:''}${fact?.headline||fact?.viz?`<div class="fact-body fact-look">${factLook(fact)}</div>`:`<p class="fact-body">${esc(body)}</p>`}<div class="fact-actions">${refs}</div>`;
+}
 function statusCard() {
   const facts=S.renderedFacts=factSwipeFacts||factPool(),fact=currentFact(facts),index=facts.findIndex(f=>f.id===fact?.id),several=facts.length>1,askOn=!!LittleDaysAPI.ai;
-  const refs=factRefs(fact);
-  const [tone,art]=FACT_LOOK[fact?.topic]||['c-plain','sprout'];
+  const [tone]=FACT_LOOK[fact?.topic]||['c-plain','sprout'];
   const title=fact?.title||t('factEmpty'),body=fact?.body||t('factEmptyBody');
   const graph=Boolean(fact?.viz),total=graph?FACT_GRAPH_MS:FACT_TEXT_MS,same=factTimerId===(fact?.id||'')&&factTimerGraph===graph;
   const elapsed=same?Math.min(total,factTimerElapsed+(factTimer&&factTimerStarted?performance.now()-factTimerStarted:0)):0;
-  const fillStyle=factMotion.matches?'':` style="animation-duration:${total}ms;animation-delay:-${Math.round(elapsed)}ms;animation-play-state:${factTimer&&same?'running':'paused'}"`;
+  const rm=reducedMotion(),fillStyle=rm?'':` style="animation-duration:${total}ms;animation-delay:-${Math.round(elapsed)}ms;animation-play-state:${factTimer&&same?'running':'paused'}"`;
   // At most 3 dots: a window that slides with the current fact. The current pill fills across the timer duration.
   const first=Math.max(0,Math.min(index-1,facts.length-3)),shown=facts.slice(first,first+3);
-  const dots=shown.map((f,i)=>{const at=first+i,cur=at===index,more=(i===0&&at>0)||(i===shown.length-1&&at<facts.length-1);return `<span class="fact-dot${cur?' current':''}${more&&!cur?' more':''}">${cur?`<i class="fact-fill"${fillStyle}></i>`:''}</span>`}).join('');
+  const dots=shown.map((f,i)=>{const at=first+i,cur=at===index,more=(i===0&&at>0)||(i===shown.length-1&&at<facts.length-1);return `<span class="fact-dot${cur?' current':''}${more&&!cur?' more':''}">${cur?'<i class="fact-fill"></i>':''}</span>`}).join('');
   // Every fact shares one grid cell with the card, so the card keeps the height of the tallest fact and nothing below it moves.
   // A sizer carries its fact's own links, because the links share their row with the arrows and can wrap.
   const sizers=(facts.length?facts:[{title,body}]).map(f=>`<span class="fact-size" aria-hidden="true"><i class="fs-icon"></i><b class="fs-title" data-text="${esc(f.title)}"></b>${askOn?`<i class="ask-space" data-text="${esc(t('askShort'))}"></i>`:''}${f.headline||f.viz?`<span class="fs-body fact-look">${factLook(f)}</span>`:`<span class="fs-body" data-text="${esc(f.body)}"></span>`}<span class="fs-link">${factRefs(f,true)}</span></span>`).join('');
   const nav=several?`<div class="fact-navigation"><button type="button" class="fact-arrow" data-act="fact-previous" aria-label="${t('factPrevious')}">${glyph('back')}</button><div class="fact-dots" role="img" aria-label="${esc(t('factPosition',Math.max(0,index+1),facts.length))}"><span aria-hidden="true">${dots}</span></div><button type="button" class="fact-arrow" data-act="fact-next" aria-label="${t('factNext')}">${glyph('chev')}</button></div>`:'';
-  return S.homeCardHTML=`<section class="card status insight ${tone}" aria-labelledby="fact-title" aria-roledescription="carousel" data-fact="${esc(fact?.id||'')}"><div class="fact-stack"><div class="fact-content">${iconBlock(art)}<h2 id="fact-title">${esc(title)}</h2>${askOn?`<button type="button" class="ask-pill" data-act="ask-ai"${fact?.kind==='forecast'?' data-arg="forecast"':''} aria-label="${t('askAbout',esc(babyName()))}">${glyph('spark')}${t('askShort')}</button>`:''}${fact?.headline||fact?.viz?`<div class="fact-body fact-look">${factLook(fact)}</div>`:`<p class="fact-body">${esc(body)}</p>`}<div class="fact-actions">${refs}</div></div>${sizers}</div>${nav}</section>`;
+  // Keep volatile animation-delay/play-state out of S.homeCardKey so renderHomeCard() never tears down an unchanged card, while still reacting to reduced-motion toggles.
+  const raw=`<section class="card status insight ${tone}" aria-labelledby="fact-title" aria-roledescription="carousel" data-fact="${esc(fact?.id||'')}"><div class="fact-stack"><div class="fact-content">${factContentInner(fact,askOn,true)}</div>${sizers}</div>${nav}</section>`;
+  S.homeCardKey=`${rm?1:0}:${raw}`;
+  return S.homeCardHTML=fillStyle?raw.replace('<i class="fact-fill"></i>',`<i class="fact-fill"${fillStyle}></i>`):raw;
+}
+// Update .insight in place instead of card.outerHTML so WebKit never unmounts the card and clamps .scroll.scrollTop to 0.
+function swapHomeCard(card,html){
+  const sc=$('[data-scroll]'),st=sc?sc.scrollTop:0;
+  const key=card.contains(document.activeElement)?keyOf(document.activeElement):'';
+  const tpl=document.createElement('template');tpl.innerHTML=html;
+  const next=tpl.content.firstElementChild;
+  if(!next)return;
+  card.className=next.className;
+  card.dataset.fact=next.dataset.fact||'';
+  card.innerHTML=next.innerHTML;
+  if(sc&&sc.scrollTop!==st)sc.scrollTop=st;
+  if(key)refocus(key);
+  syncFactCarousel();
 }
 function renderHomeCard(){
   if(!homeVisible()||S.sheet||S.confirmStop)return;
@@ -877,10 +969,9 @@ function renderHomeCard(){
   const card=$('.insight');
   if(!card)return;
   S.homeRenderedMinute=`${todayISO()}:${nowM()}`;
-  const previous=S.homeCardHTML,html=statusCard();
-  if(previous===html)return;
-  const key=keyOf(document.activeElement);
-  card.outerHTML=html;refocus(key);syncFactCarousel();
+  const previous=S.homeCardKey,html=statusCard();
+  if(previous===S.homeCardKey)return;
+  swapHomeCard(card,html);
 }
 // auto: the timer turned the card. Only a person moving the card (swipe, arrows) keeps late daily facts from reopening Home on a fun card.
 function moveFact(direction,swipe=null,auto=false){
@@ -892,28 +983,70 @@ function moveFact(direction,swipe=null,auto=false){
   const outgoing=swipe&&!factMotion.matches?swipe.content.cloneNode(true):null;
   S.factId=facts[(index+direction+facts.length)%facts.length].id;
   if(outgoing)factSwipeFacts=S.renderedFacts;
-  render();
+  const card=$('.insight');
+  const prevTone=outgoing&&card?[...card.classList].find(c=>c.startsWith('c-')):'';
+  if(card&&homeVisible()&&!S.sheet&&!S.confirmStop&&(outgoing||factRedraw!=='full')){
+    S.homeRenderedMinute=`${todayISO()}:${nowM()}`;
+    swapHomeCard(card,statusCard());
+  }else render();
   factSwipeFacts=null;
   if(outgoing){
+    if(prevTone)outgoing.classList.add(prevTone);
     outgoing.setAttribute('aria-hidden','true');outgoing.inert=true;
     outgoing.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
     outgoing.dataset.factOutgoing='';outgoing.style.pointerEvents='none';
-    $('.fact-stack').append(outgoing);
-    const distance=direction*$('.fact-content').offsetWidth;
+    $('.fact-stack')?.append(outgoing);
+    const content=$('.fact-content'),distance=direction*((swipe.width||content?.offsetWidth||0)+FACT_GAP);
     const options={duration:220,easing:EASE_OUT};
-    const exit=outgoing.animate([{transform:`translateX(${swipe.offset}px)`},{transform:`translateX(${-distance}px)`}],options);
-    exit.onfinish=exit.oncancel=()=>{outgoing.remove();renderHomeCard();};
-    $('.fact-content').animate([{transform:`translateX(${swipe.offset+distance}px)`},{transform:'translateX(0)'}],options);
+    const exit=outgoing.animate([{transform:`translateX(${swipe.offset}px)`},{transform:`translateX(${-distance}px)`}],{...options,fill:'forwards'});
+    exit.onfinish=exit.oncancel=()=>{outgoing.remove();if(factRedraw==='full')render();else renderHomeCard();};
+    content?.animate([{transform:`translateX(${swipe.offset+distance}px)`},{transform:'translateX(0)'}],options);
   }else if(!factMotion.matches&&!keyboardInput)$('.fact-content')?.animate([{opacity:0.3,transform:`translateX(${direction*8}px)`},{opacity:1,transform:'translateX(0)'}],{duration:180,easing:EASE_OUT});
 }
 // A horizontal swipe on the insight card moves to the next or previous fact, as the arrows do (a manual move: the rotation stays paused).
 // A swipe is at least 40 px and more horizontal than vertical. The one click that can follow it (before the next press or key) is dropped, so it never presses Ask, View log or Source.
-const FACT_SWIPE_MIN=40;
+const FACT_SWIPE_MIN=40,FACT_GAP=16;
 let factSwipe=null,factSwiped=false;
 const swipeDirection=(dx,dy)=>Math.abs(dx)>=FACT_SWIPE_MIN&&Math.abs(dx)>Math.abs(dy)?(dx<0?1:-1):0;
 const swipeVelocityDir=(dx,dy,dt)=>Math.abs(dx)>=16&&Math.abs(dx)>Math.abs(dy)&&dt>0&&Math.abs(dx)/dt>0.35?(dx<0?1:-1):0;
+function clearFactPeek(start,animate=false){
+  const active=start?.peek,peeks=start?.peeks;
+  if(start){start.peek=null;start.peekDir=0;start.peeks={};}
+  if(peeks){for(const el of Object.values(peeks))if(el&&el!==active&&el.isConnected)el.remove();}
+  if(!active||!active.isConnected)return;
+  if(!animate||factMotion.matches){active.remove();return;}
+  const from=getComputedStyle(active).transform,to=`translateX(${(start.lastPeekDir||1)*((start.width||active.offsetWidth)+FACT_GAP)}px)`;
+  const anim=active.animate([{transform:from==='none'?to:from},{transform:to}],{duration:160,easing:EASE_OUT,fill:'forwards'});
+  anim.onfinish=anim.oncancel=()=>active.remove();
+}
+function syncFactPeek(start){
+  const dir=start.offset<0?1:start.offset>0?-1:0;
+  if(!dir){if(start.peek)start.peek.hidden=true;start.peek=null;start.peekDir=0;return;}
+  if(dir!==start.peekDir){
+    if(start.peek)start.peek.hidden=true;
+    let peek=start.peeks?.[dir];
+    if(!peek||!peek.isConnected){
+      const list=S.renderedFacts||[],i=list.findIndex(f=>f.id===S.factId);
+      const next=list.length>1?list[(i+dir+list.length)%list.length]:null;
+      const stack=start.card.querySelector('.fact-stack');
+      if(!next||!stack)return;
+      const [tone]=FACT_LOOK[next.topic]||['c-plain','sprout'];
+      peek=document.createElement('div');
+      peek.className=`fact-peek ${tone}`;
+      peek.setAttribute('aria-hidden','true');peek.inert=true;
+      peek.dataset.factPeek='';peek.style.pointerEvents='none';
+      peek.innerHTML=factContentInner(next,!!LittleDaysAPI.ai,false);
+      stack.append(peek);
+      (start.peeks||={})[dir]=peek;
+    }
+    peek.hidden=false;
+    start.peek=peek;start.peekDir=dir;start.lastPeekDir=dir;
+  }
+  if(start.peek)start.peek.style.transform=`translateX(${start.offset+start.peekDir*(start.width+FACT_GAP)}px)`;
+}
 function resetFactDrag(start){
   start?.card?.classList.remove('insight-dragging');
+  clearFactPeek(start,true);
   if(!start?.content.isConnected)return;
   const offset=getComputedStyle(start.content).transform;
   start.content.style.transform='';
@@ -929,11 +1062,16 @@ function endFactSwipe(ev){
   const start=factSwipe;
   if(!start||ev.pointerId!==start.id)return;
   factSwipe=null;start.card.classList.remove('insight-dragging');try{if(start.card.hasPointerCapture?.(start.id))start.card.releasePointerCapture(start.id);}catch{}
-  const dx=ev.clientX-start.x,dy=ev.clientY-start.y,dt=performance.now()-start.t0;
-  const direction=start.content.isConnected?(swipeDirection(dx,dy)||swipeVelocityDir(dx,dy,dt)):0;
+  if(start.horizontal)factSwiped=true;
+  const dx=ev.clientX-start.x,dy=ev.clientY-start.y,{vx}=trailingVelocity(start);
+  const cur=factMotion.matches?dx:start.offset,proj=cur+project(vx,0.992);
+  const direction=!start.content.isConnected?0
+    :(Math.abs(dx)>Math.abs(dy)&&((Math.abs(cur)>=FACT_SWIPE_MIN&&(vx===0||(cur<0?proj<=-FACT_SWIPE_MIN/2:proj>=FACT_SWIPE_MIN/2)))||(Math.abs(dx)>=28&&Math.abs(vx)>350&&Math.abs(proj)>=FACT_SWIPE_MIN&&Math.sign(vx)===Math.sign(dx))))
+    ?(proj!==0?(proj<0?1:-1):(dx<0?1:-1)):0;
   if(!direction){resetFactDrag(start);redrawAfterFactPress();syncFactCarousel();return;}
   factSwiped=true;
   if(!start.several){resetFactDrag(start);redrawAfterFactPress();return;}
+  clearFactPeek(start,false);
   moveFact(direction,start);
 }
 // iPhone Safari shows :active (the press) only on a page that listens for touches.
@@ -943,13 +1081,15 @@ document.addEventListener('pointerdown',ev=>{
   factSwiped=false;
   if(factSwipe)return;
   const card=ev.target.closest?.('.insight');
-  if((ev.pointerType==='mouse'&&ev.button!==0)||!card)return;
+  if((ev.pointerType==='mouse'&&ev.button!==0)||!card||ev.target.closest?.('.fact-arrow'))return;
   const content=card.querySelector('.fact-content'),transform=getComputedStyle(content).transform;
   const offset=transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
+  const width=content.offsetWidth||card.clientWidth;
   content.getAnimations().forEach(a=>a.cancel());
-  card.querySelectorAll('[data-fact-outgoing]').forEach(el=>el.remove());
+  card.querySelectorAll('[data-fact-outgoing],[data-fact-peek]').forEach(el=>el.remove());
   content.style.transform=factMotion.matches?'':`translateX(${offset}px)`;
-  factSwipe={id:ev.pointerId,x:ev.clientX,y:ev.clientY,t0:performance.now(),offset,origin:offset,content,card,several:!!card.querySelector('.fact-navigation'),horizontal:false};
+  factSwipe={id:ev.pointerId,x:ev.clientX,y:ev.clientY,t0:performance.now(),offset,origin:offset,width,content,card,several:!!card.querySelector('.fact-navigation'),horizontal:false,peek:null,peeks:{},peekDir:0,lastPeekDir:1,samples:[]};
+  if(!factMotion.matches&&factSwipe.several&&Math.abs(offset)>0.5)syncFactPeek(factSwipe);
   syncFactCarousel();
 });
 document.addEventListener('pointermove',ev=>{
@@ -959,12 +1099,19 @@ document.addEventListener('pointermove',ev=>{
   if(!start.horizontal){
     if(Math.abs(dy)>Math.max(6,Math.abs(dx))){factSwipe=null;resetFactDrag(start);redrawAfterFactPress();return;}
     if(Math.abs(dx)<=6||Math.abs(dx)<=Math.abs(dy))return;
-    start.horizontal=true;start.card.classList.add('insight-dragging');start.card.setPointerCapture(ev.pointerId);
+    start.horizontal=true;start.card.classList.add('insight-dragging');try{start.card.setPointerCapture(ev.pointerId);}catch{}
     clearTimeout(factTimer);factTimer=null;
   }
-  if(factMotion.matches||!start.several)return;
+  pushSample(start,ev.clientX,ev.clientY);
+  if(factMotion.matches)return;
+  if(!start.several){
+    start.offset=rubberband(dx,start.width);
+    start.content.style.transform=`translateX(${start.offset}px)`;
+    return;
+  }
   start.offset=start.origin+dx;
   start.content.style.transform=`translateX(${start.offset}px)`;
+  syncFactPeek(start);
 });
 document.addEventListener('pointerup',endFactSwipe);
 document.addEventListener('pointercancel',ev=>{if(factSwipe?.id===ev.pointerId)cancelFactSwipe();});
@@ -982,7 +1129,7 @@ function syncFactFill(card,total,elapsed,running,restart=false){
 }
 function syncFactCarousel(){
   const card=$('.insight');
-  const blocked=S.auth!=='ready'||S.tab!=='home'||S.sheet||document.hidden||factPaused||factMotion.matches||factSwipe||!card?.querySelector('.fact-navigation')||(factHover.matches&&card.matches(':hover'))||card.contains(document.activeElement);
+  const blocked=S.auth!=='ready'||S.tab!=='home'||S.sheet||S.confirmStop||S.confirmDelete||LittleDaysCryUI.open()||LittleDaysReportsUI.open()||LittleDaysExtrasUI.open()||document.hidden||factPaused||reducedMotion()||factSwipe||!card?.querySelector('.fact-navigation')||(factHover.matches&&card.matches(':hover'))||card.contains(document.activeElement);
   // A card that changes kind under the same id (text to graph) restarts its timer with the new time (review r1, 2026-11-19).
   const graph=Boolean(card?.querySelector('.fact-content .fact-viz'));
   const total=graph?FACT_GRAPH_MS:FACT_TEXT_MS;
@@ -997,12 +1144,12 @@ function syncFactCarousel(){
   if(!factTimer){
     const remaining=Math.max(1,factTimerTotal-factTimerElapsed);
     factTimerStarted=performance.now();
-    factTimer=setTimeout(()=>{factTimer=null;factTimerElapsed=0;factTimerStarted=0;moveFact(1,null,true);},remaining);
+    factTimer=setTimeout(()=>{factTimer=null;factTimerElapsed=0;factTimerStarted=0;if(reducedMotion()){syncFactCarousel();return;}moveFact(1,null,true);},remaining);
     syncFactFill(card,factTimerTotal,factTimerElapsed,true,changed);
   }
 }
 for(const event of ['pointerover','pointerout','focusin','focusout','visibilitychange'])document.addEventListener(event,()=>queueMicrotask(syncFactCarousel));
-factMotion.addEventListener('change',()=>{document.getAnimations().filter(a=>a.id==='ui-enter'||a.id==='ui-scrim').forEach(a=>a.cancel());if(S.auth==='ready'&&S.tab==='home')render();syncFactCarousel();});
+factMotion.addEventListener('change',()=>{document.getAnimations().filter(a=>['ui-enter','ui-scrim','ui-exit','ui-exit-scrim'].includes(a.id)).forEach(a=>a.cancel());$('#exit-layer')?.replaceChildren();if(S.auth==='ready'&&S.tab==='home'&&!S.sheet)render();syncFactCarousel();});
 function factPool(){
   if(S.homeAccessBlocked)return [];
   const today=todayISO(),nowMinutes=nowExactM(),lang=S.lang,units=unitsOf();
@@ -1166,19 +1313,26 @@ function latestCard() {
   }
   const dia=lastOf('diaper');
   if(dia)rows.push(row('t-dia',dia.kind==='W'?'wet':dia.kind==='D'?'dirty':'diaper',t('changedAgo',durText(now-dia.t)),dia.kind==='W'?t('wet'):dia.kind==='D'?t('dirty'):t('wetDirty')));
-  const none=`<div class="latest-empty" data-r="R3">${staticBunny()}<div><strong>${t('homeEmpty')}</strong><span class="sub">${t('homeEmptyHint')}</span></div></div>`;
+  const hint=S.sampleReadOnly?'':`<span class="sub">${t('homeEmptyHint')}</span>`;
+  const none=`<div class="latest-empty" data-r="R3">${staticBunny()}<div><strong>${t('homeEmpty')}</strong>${hint}</div></div>`;
   const hasLink=rows.length||S.entries.length||feedRunning||sleepActive;
   return `<section class="card"><h2>${t('latest')}</h2>${rows.length?`<ul>${rows.join('')}</ul>`:none}${hasLink?`<button type="button" class="textlink" data-r="R3" data-act="tab" data-arg="log">${t('seeTimeline')}${glyph('chev')}</button>`:''}</section>`;
 }
 const TABS=[['home','home','tabHome'],['log','timeline','tabLog'],['charts','chart','tabCharts'],['photos','photo','tabPhotos'],['more','more','tabMore']];
 function tabBarHTML() {
-  const items=TABS.map(([id,icn,word])=>{
+  const tabs=S.sampleReadOnly?TABS.filter(([id])=>id!=='photos'):TABS;
+  const items=tabs.map(([id,icn,word])=>{
     const on=S.tab===id;
     return `<button type="button" class="tab-btn${on?' is-active':''}" data-act="tab" data-arg="${id}" data-focus="tab-${id}"${on?' aria-current="page"':''}>${glyph(icn)}<span>${t(word)}</span></button>`;
   }).join('');
-  return `<nav class="tabbar" aria-label="${t('tabsAria')}"><div class="tabbar-inner">${items}</div></nav>`;
+  const columns=S.sampleReadOnly?' style="grid-template-columns:repeat(4,minmax(0,1fr))"':'';
+  return `<nav class="tabbar" aria-label="${t('tabsAria')}"><div class="tabbar-inner"${columns}>${items}</div></nav>`;
+}
+function accountHTML(){
+  return `<section class="card settings-card"><p class="line">${t('signedInAs')} <strong class="account-name">${esc(shownName(S.me))}</strong></p><button type="button" class="back" data-extra data-shell="logout">${t('logout')}</button></section>`;
 }
 function moreTabHTML() {
+  if(S.sampleReadOnly)return `<div class="wrap">${accountHTML()}</div>`;
   const row=(act,icon,label)=>`<li class="t-plain"><button type="button" class="nav-row" data-act="${act}"><span class="nav-plate" aria-hidden="true">${icon}</span>${label}<span class="chev">${glyph('chev')}</span></button></li>`;
   const tools=(S.chat.available===false||!LittleDaysAPI.ai?'':row('ask-ai',staticBunny(),esc(t('askRow',babyName()))))+row('open-settings',glyph('gear'),t('settings'));
   return `<div class="wrap"><nav class="card nav" aria-label="${t('tabMore')}"><ul>${tools}</ul></nav>${moreGroupsHTML()}</div>`;
@@ -1192,13 +1346,18 @@ function homeExtras() {
 }
 function homeHTML() {
   const runs=[shownRun()&&runCardHTML('feed'),shownRun(S.sleepRun)?runCardHTML('sleep'):S.sleepPaused&&runCardHTML('paused')].filter(Boolean);
+  const sample=S.sampleMode?`<p class="sub" role="status">${t(S.sampleReadOnly?'sampleGuest':'sampleCare')}</p>`:'';
+  for(const stop of S.pendingStops||[]){
+    const who=esc(shownName(stop.by)),kind=t(stop.kind);
+    runs.push(`<section class="card" role="status"><h2>${esc(kind)}</h2><p>${S.lang==='es'?`${who} está deteniendo el cronómetro.`:`${who} is stopping the timer.`}</p></section>`);
+  }
   const latest=latestCard(),extras=homeExtras(),empty=!runs.length&&latest.includes('latest-empty');
   // Round 3, no record at all: Latest with "Nothing logged yet". Round 3 also drops the insight card here; the app keeps it (age facts do not need records) until the director says otherwise.
   const body=empty&&!extras?latest:`<div class="group">${latest}${extras}</div>`;
   // The Crying card (card C) joins the tiles in one group, and the cry question sits over the insight card (cry-ui.js).
-  const tiles=LittleDaysCryUI.homeTilesHTML(`<section class="tiles" aria-label="${t('logAria')}">${tileHTML()}</section>`);
+  const tiles=S.sampleReadOnly?'':LittleDaysCryUI.homeTilesHTML(`<section class="tiles" aria-label="${t('logAria')}">${tileHTML()}</section>`);
   const question=LittleDaysCryUI.askHTML(),insight=statusCard();
-  const first=homeHeader()+(runs.length?`<div class="group">${runs.join('')}</div>`:'')+tiles+(question||insight);
+  const first=homeHeader()+sample+(runs.length?`<div class="group">${runs.join('')}</div>`:'')+tiles+(question||insight);
   return `<div class="wrap">${first}${question?insight:''}${body}${LittleDaysReportsUI.homeCardHTML()}</div>`;
 }
 function themeRow(){const m=themeMode();return `<div class="theme-row"><span class="fl" id="theme-label">${t('themeTitle')}</span><div class="seg3 seg-control" role="group" aria-labelledby="theme-label">${[['auto','themeAuto'],['on','themeOn'],['off','themeOff']].map(([k,w])=>`<button type="button" class="chip" data-act="theme" data-arg="${k}" aria-pressed="${m===k}">${ic('check','ck')}${t(w)}</button>`).join('')}</div><p>${t('themeHint')}</p></div>`;}
@@ -1276,7 +1435,8 @@ function tlParts(e,lo) {
   return e.type==='sleep'?tlSleepParts(e,c,lo):TL_ROWS[e.type]?TL_ROWS[e.type](e,c):tlOtherParts(e,c);
 }
 const tlRow=(e,lo)=>{const [cls,art,icn,title,sub,when]=tlParts(e,lo),swipe=swipeable(e),open=swipe&&S.swipeOpen===e.id;
-  return `<li class="row ${cls}${swipe?' swipe':''}${open?' open':''}" data-row="${e.id}">${tlBlock(art,icn)}<span><strong><button type="button" class="rowlink rowedit" data-act="edit" data-arg="${e.id}">${title}</button></strong><span class="sub">${sub}</span></span><time>${when}</time>${swipe?swipeDeleteHTML(e,title,when,open):''}</li>`;};
+  const label=S.sampleReadOnly?title:`<button type="button" class="rowlink rowedit" data-act="edit" data-arg="${e.id}">${title}</button>`;
+  return `<li class="row ${cls}${swipe?' swipe':''}${open?' open':''}" data-row="${e.id}">${tlBlock(art,icn)}<span><strong>${label}</strong><span class="sub">${sub}</span></span><time>${when}</time>${swipe?swipeDeleteHTML(e,title,when,open):''}</li>`;};
 const tlRunRow=(cls,art,title,run)=>`<li class="row ${cls}">${iconBlock(art)}<span><strong>${title}</strong><span class="sub">${t('tlRunning')} · ${esc(shownName(run.by))}</span></span><time>${clk(run.t0)}</time></li>`;
 // Day totals follow the chip. A care type with no record that day is left out, and the Other chip shows none.
 function dayTotalsParts(d) {
@@ -1330,14 +1490,24 @@ const tlSearchOpen=()=>!!S.searchOpen||!!S.search;
 const tlBarEnd=()=>`<button type="button" class="back only" data-act="search-toggle" data-r="R5" aria-label="${t(tlSearchOpen()?'tlCloseSearch':'searchShort')}" aria-expanded="${tlSearchOpen()}">${glyph(tlSearchOpen()?'close':'search')}</button>`;
 function timelineHTML() {
   const q=(S.search||'').trim().toLowerCase(),open=tlSearchOpen(),chip=([id,word,cls])=>`<button type="button" class="chip ${cls}" data-act="filter" data-arg="${id}"${id==='other'?' data-r="R5"':''} aria-pressed="${S.filter===id}">${id==='all'?'':'<span class="dot"></span>'}${t(word)}</button>`;
-  const search=open?`<div class="tl-search" data-r="R5"><input class="field" type="search" data-fid="search" aria-label="${t('tlSearchLabel')}" placeholder="${t('searchShort')}" value="${esc(S.search||'')}" autocomplete="off" enterkeyhint="search"></div>`:'';
+  const search=open?`<div class="tl-search" data-r="R5"><input class="field" type="search" data-fid="search" aria-label="${t('tlSearchLabel')}" placeholder="${t('searchShort')}" value="${esc(S.search||'')}" autocomplete="off" autocapitalize="none" enterkeyhint="search"><button type="button" class="tl-search-clear" data-act="search-clear" aria-label="${t('tlCloseSearch')}"${S.search?'':' hidden'}>${glyph('close')}</button></div>`:'';
   return `<div class="wrap">${search}<div class="chips tl-chips" role="group" aria-label="${t('filter')}">${TL_CHIPS.map(chip).join('')}</div>${open?`<div class="wrap-results">${tlResults(q)}</div>`
     :`${tlDays().map(tlDay).join('')}<button type="button" class="textlink" data-act="earlier-day" data-r="R5">${t('tlEarlier')}${glyph('chev')}</button>`}</div>`;
+}
+function patchTlSearch(){
+  const results=$('.wrap-results');
+  if(!results)return false;
+  S.swipeOpen=null;
+  results.innerHTML=tlResults((S.search||'').trim().toLowerCase());
+  const clearBtn=$('.tl-search-clear');
+  if(clearBtn)clearBtn.hidden=!S.search;
+  return true;
 }
 // The day before the oldest one comes too: a sleep that began there gives each day its minutes after midnight. Each day is asked for once.
 const loadTimelineDays=(force=false)=>{const days=new Set();for(const d of tlDays().filter(d=>d<=-1)){days.add(d);days.add(d-1);}return Promise.all([...days].map(d=>loadDayRange(d,d,force)));};
 function tlAction(a,arg) {
   if(a==='filter'){S.filter=arg;return true;}
+  if(a==='search-clear'){S.search='';const inp=$('[data-fid=search]');if(inp){inp.value='';inp.focus({preventScroll:true});if(patchTlSearch())return false;}return true;}
   if(a==='search-toggle'){S.searchOpen=!tlSearchOpen();if(!S.searchOpen)S.search='';else requestAnimationFrame(()=>$('[data-fid=search]')?.focus({preventScroll:true}));return true;}
   if(a==='earlier-day'){S.day=Math.min(S.day,-2)-1;queueMicrotask(()=>void loadTimelineDays());return true;}
   if(a==='earlier-week'){S.day=Math.min(S.day,-2)-7;queueMicrotask(()=>void loadTimelineDays());return true;}
@@ -1354,13 +1524,13 @@ function updateTimelineTotals() {
 /* ---------- Timeline: swipe a row left to delete it (owner, 2026-11-11) ---------- */
 // A left swipe opens one row and shows one Delete button behind it. The swipe never deletes by itself.
 // The Delete tap sends the same request as the edit form's Delete, but only when the "Deleted" toast ends (Undo cancels it), so no record is lost.
-const SWIPE_W=88,SWIPE_FOLLOW=10,SWIPE_UNDO_MS=6000,SWIPE_EASE=`transform 180ms ${EASE_OUT}`;
+const SWIPE_W=88,SWIPE_FOLLOW=10,SWIPE_UNDO_MS=6000;
 let rowDrag=null,rowDragged=false,swipeScroll=0;
+const rowSprings=new WeakMap();
 const rowPending=e=>S.retrySame?.id===e.id||Object.values(S.pendingOps||{}).some(op=>op.context?.sheet?.id===e.id);
 const swipeable=e=>canDeleteEntry(e)&&!rowPending(e)&&!S.swipeHidden?.has(String(e.id));
 function swipeDeleteHTML(e,title,when,open){
-  const box=document.createElement('div');box.innerHTML=`${title}, ${when}`.replace(/<br>/g,' ');
-  const name=box.textContent.replace(/\s+/g,' ').trim();
+  const name=tlPlain(`${title}, ${when}`).replace(/\s+/g,' ').trim();
   return `<button type="button" class="swipe-del" data-act="swipe-delete" data-arg="${e.id}" aria-label="${esc(t('deleteRow',name))}"${open?'':' aria-hidden="true" tabindex="-1"'}>${glyph('trash')}<span>${t('deleteShort')}</span></button>`;
 }
 function swipeToastHTML(tt){
@@ -1369,42 +1539,77 @@ function swipeToastHTML(tt){
 }
 // A sleep that crosses midnight is listed under both days: two rows share one data-row, so every row with it opens and closes together.
 const swipeRowsOf=id=>id?[...document.querySelectorAll(`.swipe[data-row="${CSS.escape(id)}"]`)]:[];
-function setSwipeRow(row,open,animate){
-  row.style.transition=animate&&!factMotion.matches?SWIPE_EASE:'none';
-  row.style.transform=`translateX(${open?-SWIPE_W:0}px)`;
+function applyRowPos(row,pos){
+  row.style.transform=pos?`translateX(${pos}px)`:'';
+  const reveal=pos<-1;
+  row.classList.toggle('reveal',reveal);
+  const del=row.querySelector('.swipe-del');
+  if(!del)return;
+  if(reveal&&pos>-SWIPE_W+0.5){
+    const p=Math.max(0,Math.min(1,(-pos-12)/(SWIPE_W-12)));
+    del.style.opacity=p.toFixed(3);
+    del.style.transform=`scale(${(0.88+0.12*p).toFixed(3)})`;
+  }else{
+    del.style.opacity='';
+    del.style.transform='';
+  }
+}
+function setSwipeRow(row,open,animate,initVel=0){
+  rowSprings.get(row)?.cancel();rowSprings.delete(row);
+  row.style.transition='none';
   row.classList.toggle('open',open);
   const button=row.querySelector('.swipe-del');
-  if(open){button.removeAttribute('aria-hidden');button.removeAttribute('tabindex');}else{button.setAttribute('aria-hidden','true');button.tabIndex=-1;}
+  if(button){if(open){button.removeAttribute('aria-hidden');button.removeAttribute('tabindex');}else{button.setAttribute('aria-hidden','true');button.tabIndex=-1;}}
+  const to=open?-SWIPE_W:0;
+  if(!animate||factMotion.matches||document.hidden){
+    applyRowPos(row,to);
+    if(!open)row.style.transform='';
+    return;
+  }
+  const tr=getComputedStyle(row).transform,from=tr==='none'?0:new DOMMatrixReadOnly(tr).m41;
+  if(Math.abs(from-to)<0.5){applyRowPos(row,to);if(!open)row.style.transform='';return;}
+  const ctrl=runSpring({
+    from,to,velocity:initVel,response:open?0.20:0.18,damping:initVel?0.90:1.0,
+    onUpdate:pos=>applyRowPos(row,pos),
+    onComplete:()=>{rowSprings.delete(row);applyRowPos(row,to);if(!open)row.style.transform='';},
+  });
+  rowSprings.set(row,ctrl);
 }
 function closeSwipeRow(animate=true){const rows=swipeRowsOf(S.swipeOpen);S.swipeOpen=null;rows.forEach(r=>setSwipeRow(r,false,animate));}
-function openSwipeRow(row){
+function openSwipeRow(row,initVel=0){
   if(S.swipeOpen&&S.swipeOpen!==row.dataset.row)closeSwipeRow();
-  S.swipeOpen=row.dataset.row;swipeScroll=$('[data-scroll]')?.scrollTop||0;swipeRowsOf(S.swipeOpen).forEach(r=>setSwipeRow(r,true,true));
+  S.swipeOpen=row.dataset.row;swipeScroll=$('[data-scroll]')?.scrollTop||0;swipeRowsOf(S.swipeOpen).forEach(r=>setSwipeRow(r,true,true,r===row?initVel:0));
 }
 function followRowDrag(ev){
   const d=rowDrag;if(!d||ev.pointerId!==d.id||!d.row.isConnected)return;
   const dx=ev.clientX-d.x,dy=ev.clientY-d.y;
   if(!d.on){
-    if(Math.abs(dy)>Math.max(SWIPE_FOLLOW,Math.abs(dx))){rowDrag=null;return;}
+    if(Math.abs(dy)>Math.max(SWIPE_FOLLOW,Math.abs(dx))){rowDrag=null;flushDragRender();return;}
     if(Math.abs(dx)<SWIPE_FOLLOW||Math.abs(dx)<=Math.abs(dy))return;
+    if(S.swipeOpen&&S.swipeOpen!==d.row.dataset.row)closeSwipeRow();
     d.on=true;d.startDx=dx;d.row.classList.add('dragging');d.row.style.transition='none';
     try{d.row.setPointerCapture(ev.pointerId);}catch{}
   }
   const raw=d.base+(dx-d.startDx);
   const pos=raw<-SWIPE_W?-SWIPE_W+rubberband(raw+SWIPE_W,SWIPE_W):raw>0?rubberband(raw,SWIPE_W):raw;
-  d.row.style.transform=`translateX(${pos}px)`;
+  d.pos=pos;
+  pushSample(d,ev.clientX,ev.clientY);
+  applyRowPos(d.row,pos);
 }
 function endRowDrag(ev,cancelled){
   const d=rowDrag;
   if(!d||(ev&&ev.pointerId!==d.id))return;
   rowDrag=null;
-  if(!d.on)return;
+  try{if(d.row.hasPointerCapture?.(d.id))d.row.releasePointerCapture(d.id);}catch{}
+  // Leave the pressed row in place through the click that follows a tap.
+  if(!d.on){if(pendingDragRender)requestAnimationFrame(flushDragRender);return;}
   rowDragged=true;d.row.classList.remove('dragging');
-  const dx=ev?ev.clientX-d.x:0,dy=ev?ev.clientY-d.y:0,dt=performance.now()-d.t0;
-  const dir=cancelled?0:(swipeDirection(dx,dy)||swipeVelocityDir(dx,dy,dt)),open=dir===1||(dir===0&&d.base<-SWIPE_W/2);
-  if(open)return openSwipeRow(d.row);
+  const {vx}=trailingVelocity(d),pos=d.pos??d.base;
+  const open=cancelled?(d.base<-SWIPE_W/2):((pos+project(vx,0.992))<-SWIPE_W/2);
+  if(open){openSwipeRow(d.row,vx);flushDragRender();return;}
   if(S.swipeOpen===d.row.dataset.row)S.swipeOpen=null;
-  swipeRowsOf(d.row.dataset.row).forEach(r=>setSwipeRow(r,false,true));
+  swipeRowsOf(d.row.dataset.row).forEach(r=>setSwipeRow(r,false,true,r===d.row?vx:0));
+  flushDragRender();
 }
 document.addEventListener('pointerdown',ev=>{
   if(!ev.isPrimary)return;
@@ -1412,14 +1617,17 @@ document.addEventListener('pointerdown',ev=>{
   if(rowDrag)return;
   const row=(ev.pointerType!=='mouse'||ev.button===0)&&!ev.target.closest?.('.swipe-del')&&ev.target.closest?.('.swipe');
   if(!row)return;
+  rowSprings.get(row)?.cancel();rowSprings.delete(row);
   const tr=getComputedStyle(row).transform,liveX=tr==='none'?0:new DOMMatrixReadOnly(tr).m41;
-  rowDrag={id:ev.pointerId,row,x:ev.clientX,y:ev.clientY,t0:performance.now(),base:Math.abs(liveX)>0.5?liveX:(row.classList.contains('open')?-SWIPE_W:0),startDx:0,on:false};
+  const base=Math.abs(liveX)>0.5?liveX:(row.classList.contains('open')?-SWIPE_W:0);
+  rowDrag={id:ev.pointerId,row,x:ev.clientX,y:ev.clientY,t0:performance.now(),base,pos:base,startDx:0,on:false,samples:[]};
 });
 document.addEventListener('pointermove',followRowDrag);
 document.addEventListener('pointerup',ev=>endRowDrag(ev,false));
 document.addEventListener('pointercancel',ev=>endRowDrag(ev,true));
 document.addEventListener('lostpointercapture',ev=>{if(rowDrag?.on&&ev.target===rowDrag.row&&(!ev.pointerId||ev.pointerId===rowDrag.id))endRowDrag(ev,true);});
 window.addEventListener('blur',()=>endRowDrag(null,true));
+document.addEventListener('keydown',()=>{rowDragged=false;},true);
 // The click that follows a swipe is dropped. A tap on an open row closes it and opens nothing; a tap anywhere else closes it and goes on.
 document.addEventListener('click',ev=>{
   if(rowDragged){rowDragged=false;ev.stopImmediatePropagation();ev.preventDefault();return;}
@@ -1438,12 +1646,12 @@ document.addEventListener('scroll',ev=>{if(S.swipeOpen&&ev.target.matches?.('[da
 
 // A Delete waits for Undo in S.swipeDel. S.swipeHidden holds every record taken off the screen until the server has answered.
 const hideDeleted=list=>S.swipeHidden?.size?list.filter(e=>!S.swipeHidden.has(String(e.id))):list;
-const putBack=p=>{S.swipeHidden?.delete(p.id);if(S.swipeDel===p)S.swipeDel=null;if(!S.entries.some(e=>String(e.id)===p.id))setEntries([...S.entries,p.entry].sort((a,b)=>a.t-b.t));};
+const putBack=p=>{S.swipeHidden?.delete(p.id);if(S.swipeDel===p)S.swipeDel=null;if(!p.stale&&!S.entries.some(e=>String(e.id)===p.id))setEntries([...S.entries,p.entry].sort((a,b)=>a.t-b.t));};
 function startSwipeDelete(id){
   const e=S.entries.find(x=>String(x.id)===String(id));
   if(!e||!swipeable(e))return;
   commitSwipeDelete();
-  const p={id:String(e.id),entry:e,target:{id:e.id},k:Math.random(),sent:false};
+  const p={id:String(e.id),entry:e,target:{id:e.id,version:e.version},k:Math.random(),sent:false};
   (S.swipeHidden||=new Map()).set(p.id,p);S.swipeDel=p;S.swipeOpen=null;
   setEntries(S.entries.filter(x=>x!==e));
   clearTimeout(toastTimer);
@@ -1681,7 +1889,7 @@ const GROWTH_MEASURES=[
   {key:'cm',id:'length',resource:'height',label:'length',lo:45,hi:65,ticks:[50,55,60],step:5},
   {key:'head',id:'head',resource:'head-circumference',label:'headSize',lo:32,hi:44,ticks:[34,38,42],step:4},
 ];
-const growthShown = measure => resourceAllowed(measure.resource)&&!S.growthUnavailable.includes(measure.resource);
+const growthShown = measure => resourceAllowed(measure.resource)&&(!S.growthUnavailable.includes(measure.resource)||S.growthFailed?.includes(measure.resource));
 const growthDays = (date,birth) => Math.max(0,Math.round((date-birth)/86400000));
 function growthPoints(measure) {
   const us=unitsOf()==='us', factor=us?(measure.key==='kg'?1/(OZ_KG*16):1/2.54):1;
@@ -1710,11 +1918,13 @@ function growthCard() {
   if(S.growthLoading)return `<section class="card t-plain"><div class="chart-head">${iconBlock('sprout')}<h2>${title}</h2></div><p class="sub" role="status">${t('growthLoading')}</p></section>`;
   if(S.growthError)return `<section class="card t-plain"><div class="chart-head">${iconBlock('sprout')}<h2>${title}</h2></div><p class="sub" role="status">${t('growthError')}</p><button class="textlink" type="button" data-act="retry-growth">${t('retry')}</button></section>`;
   const withPoints=measures.filter(measure=>growthPoints(measure).length);
-  if(!withPoints.length)return chartNoRecords('t-plain','sprout',title);
-  const picked=measures.find(measure=>measure.id===S.growthMeasure)||withPoints[0], points=growthPoints(picked), last=points.at(-1);
+  const warning=S.growthFailed?.length?`<p class="sub" role="status">${t('growthStale')}</p><button class="textlink" type="button" data-act="retry-growth">${t('retry')}</button>`:'';
+  if(!withPoints.length&&!warning)return chartNoRecords('t-plain','sprout',title);
+  const picked=measures.find(measure=>measure.id===S.growthMeasure)||withPoints[0]||measures[0], points=growthPoints(picked), last=points.at(-1);
   const chips=measures.map(measure=>`<button type="button" class="chip" data-act="growth-measure" data-arg="${measure.id}" aria-pressed="${measure===picked}">${CHART_CHECK}${t(measure.label)}</button>`).join('');
   const unknown=S.growthEntries.some(e=>e[picked.key]===null)?`<p class="sub">${S.lang==='es'?'Se omitieron medidas cuya unidad no se pudo verificar.':'Measurements with unverified units are excluded.'}</p>`:'';
-  const head=`<section class="card t-plain"><div class="chart-head">${iconBlock('sprout')}<h2>${title}</h2></div><div class="chips growth-chips" role="group" aria-label="${t('chartMeasure')}">${chips}</div>`;
+  const head=`<section class="card t-plain"><div class="chart-head">${iconBlock('sprout')}<h2>${title}</h2></div>${warning}<div class="chips growth-chips" role="group" aria-label="${t('chartMeasure')}">${chips}</div>`;
+  if(!points.length&&S.growthFailed?.includes(picked.resource))return `${head}</section>`;
   if(!points.length)return `${head}<p class="sub" role="status">${t('chartNoneYet')}</p></section>`;
   const rows=points.map(p=>[growthAge(p.days),growthValue(picked,p.entry)]);
   const latestAge=last.days<1?'':growthAge(last.days);
@@ -1737,11 +1947,13 @@ function thinRhythmAxis(plot) {
 function drawCharts() {
   if(S.tab!=='charts'||!S.chartRows)return;
   const specs=Object.fromEntries(barSpecs().map(spec=>[spec.kind,spec]));
-  document.querySelectorAll('.plot[data-chart]').forEach(el=>{
-    const w=Math.floor(el.clientWidth), kind=el.dataset.chart;
+  const items=[...document.querySelectorAll('.plot[data-chart]')].map(el=>({el,w:Math.floor(el.clientWidth),kind:el.dataset.chart}));
+  for(const {el,w,kind} of items){
     if(w)el.innerHTML=kind==='rhythm'?rhythmPlot(w):kind==='growth'?growthPlot(w):barPlot(specs[kind],w);
+  }
+  for(const {el,w,kind} of items){
     if(w&&kind==='rhythm')thinRhythmAxis(el);
-  });
+  }
   syncChartSelection();
 }
 // Each chart with a day pick shows the picked day in the card where it was picked, and Today so far in the others (no outline).
@@ -1775,7 +1987,7 @@ function glanceSectionHTML(args) {
   return summary.loggedDays?glanceCard(summary):`<section class="card"><h2>${t('glance')}</h2><p class="sub">${t('chartNoneYet')}</p></section>`;
 }
 function chartStatus() {
-  if(S.trendsLoading)return `<p class="sub" role="status">${t('trendLoading')}</p>`;
+  if(S.trendsLoading&&!S.trendsLoaded)return `<p class="sub" role="status">${t('trendLoading')}</p>`;
   if(S.trendsError)return `<p class="sub" role="status">${t('trendError')}</p><button class="textlink" type="button" data-act="retry-trends">${t('retry')}</button>`;
   return '';
 }
@@ -1810,6 +2022,52 @@ function photosHTML() {
   }).join('');
   return `<div class="wrap">${timelapse}<section class="card photos-card"><div class="photos-head"><h2>${t('photosT',esc(babyName()))}</h2>${add}</div><div class="pbig">${main}</div><div class="pcap">${caption}</div>${photos.length>1?`<div class="pthumbs">${thumbs}</div>`:''}${older}</section></div>`;
 }
+// Horizontal swipe on the Photos preview steps through loaded photos with edge rubber-banding.
+let photoDrag=null;
+document.addEventListener('pointerdown',ev=>{
+  if(!ev.isPrimary||photoDrag||S.tab!=='photos'||S.sheet)return;
+  if(ev.pointerType==='mouse'&&ev.button!==0)return;
+  const box=ev.target.closest?.('.pbig'),img=box?.querySelector('img');
+  if(!box||!img)return;
+  const photos=S.entries.filter(e=>e.photo);
+  if(photos.length<2)return;
+  const found=photos.findIndex(e=>String(e.id)===S.photoId),idx=found>=0?found:photos.length-1;
+  photoDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,box,img,idx,total:photos.length,on:false,dx:0,samples:[]};
+});
+document.addEventListener('pointermove',ev=>{
+  const d=photoDrag;if(!d||ev.pointerId!==d.id||!d.img.isConnected)return;
+  const dx=ev.clientX-d.x,dy=ev.clientY-d.y;
+  if(!d.on){
+    if(Math.abs(dy)>Math.max(8,Math.abs(dx))){photoDrag=null;return;}
+    if(Math.abs(dx)<8||Math.abs(dx)<=Math.abs(dy))return;
+    d.on=true;try{d.box.setPointerCapture(ev.pointerId);}catch{}
+  }
+  d.dx=dx;pushSample(d,ev.clientX,ev.clientY);
+  if(factMotion.matches)return;
+  const atEdge=(dx>0&&d.idx===0)||(dx<0&&d.idx>=d.total-1);
+  const pos=atEdge?rubberband(dx,d.box.clientWidth||320):dx;
+  d.img.style.transform=`translateX(${pos}px)`;
+});
+function endPhotoDrag(ev,cancelled){
+  const d=photoDrag;if(!d||(ev&&ev.pointerId!==d.id))return;
+  photoDrag=null;
+  try{if(d.box.hasPointerCapture?.(d.id))d.box.releasePointerCapture(d.id);}catch{}
+  if(!d.on||!d.img.isConnected)return;
+  const {vx}=trailingVelocity(d);
+  const delta=!cancelled&&(Math.abs(d.dx)>=48||(Math.abs(vx)>350&&Math.abs(d.dx)>=24))?(d.dx<0?1:-1):0;
+  const next=d.idx+delta;
+  if(delta&&next>=0&&next<d.total){
+    pickPhoto(next);render();
+    if(!factMotion.matches&&!document.hidden)$('.pbig img')?.animate([{opacity:0.4,transform:`translateX(${delta*12}px)`},{opacity:1,transform:'translateX(0)'}],{duration:160,easing:EASE_OUT});
+    return;
+  }
+  const cur=getComputedStyle(d.img).transform;d.img.style.transform='';
+  if(!factMotion.matches&&cur!=='none')d.img.animate([{transform:cur},{transform:'translateX(0)'}],{duration:160,easing:EASE_OUT});
+}
+document.addEventListener('pointerup',ev=>endPhotoDrag(ev,false));
+document.addEventListener('pointercancel',ev=>endPhotoDrag(ev,true));
+window.addEventListener('blur',()=>endPhotoDrag(null,true));
+
 // Opening Photos loads the last 31 days (the server takes 31 days or fewer in one request); Load older adds the 31 days before them.
 // photoFrom is the oldest day asked for, as a day offset from today. A load that failed leaves it where it was.
 const PHOTO_DAYS=31;
@@ -1847,7 +2105,17 @@ Object.assign(W,{
   changeStartTime:['Change the start time','Cambiar la hora de inicio'],
   startPumpTimer:['Start the pump timer','Iniciar el temporizador de extracción'],
   hintDiaperKind:['Choose Wet, Dirty or Wet and dirty to save.','Elija Pipí, Popó o Pipí y popó para guardar.'],
+  hintFirstDuty:['Choose an adult to save.','Elija a una persona adulta para guardar.'],
   hintDuty:['Choose a different adult to save.','Elija a otra persona adulta para guardar.'],
+  unassigned:['Unassigned','Sin asignar'],
+  growthStale:['Some measurements could not refresh. The chart may show older values.','No se pudieron actualizar algunas medidas. La gráfica puede mostrar valores anteriores.'],
+  sampleCare:['Sample only. Use made-up records. Alerts stay on this Mac.','Solo para pruebas. Use datos ficticios. Las alertas se quedan en esta Mac.'],
+  sampleGuest:['Sample only. Guests can view sleep, feeds and diaper changes.','Solo para pruebas. Los invitados solo pueden ver el sueño, las tomas y los cambios de pañal.'],
+  sleepStillRunning:['Saved. Check the sleep timer. It is still running.','Guardado. Revise el cronómetro de sueño. Sigue activo.'],
+  staleSwipe:['This entry changed. Review it before deleting.','Esta entrada cambió. Revísela antes de eliminarla.'],
+  deletedSwipe:['This entry was already deleted.','Esta entrada ya se eliminó.'],
+  staleDraft:['This entry changed. Your draft is still here. Close this form and reopen the entry to review the latest version.','Esta entrada cambió. Su borrador sigue aquí. Cierre este formulario y vuelva a abrir la entrada para revisar la versión actual.'],
+  deletedDraft:['This entry was deleted. Your draft is still here. Close this form when you finish reviewing it.','Esta entrada se eliminó. Su borrador sigue aquí. Cierre este formulario cuando termine de revisarlo.'],
   wetDirty:['Wet and dirty','Pipí y popó'],
   onDutyRow:['On duty','En turno'],babyPhoto:['Baby photo','Foto del bebé'],
   kindL:['Kind','Clase'],typeL:['Type','Tipo'],moreVisit:['Doctor visit','Registro de consulta'],moreAppt:['Appointment','Cita con pediatra'],moreRemind:['Reminder','Programar un recordatorio'],
@@ -1857,11 +2125,12 @@ Object.assign(W,{
   confirmFeedSub:[(w,c)=>`${w} side · ${c}`,(w,c)=>`Lado ${w.toLowerCase()} · ${c}`],asleepFor:[d=>`Asleep for ${d}`,d=>`Durmiendo desde hace ${d}`],
 });
 const findEntry=id=>[...S.entries,...S.upcomingAppointments].find(x=>String(x.id)===String(id));
+const editedEntry=s=>s?.entrySnapshot||findEntry(s?.id);
 const FORM_ICON={feed:'bottle',bottle:'bottle',pump:'bottle',breast:'nurse',sleep:'moon',diaper:'diaper',note:'note',other:'note',med:'pill',temp:'thermo',appointment:'calendar',visit:'clipboard',growth:'sprout',handoff:'swap',reminder:'bell',care:'clock',duty:'swap',split:'moon',correction:'clock',confirm:'swap',solids:'spoon',tummy:'tummy',bath:'bath',mile:'star'};
 // The care color and icon of a form: feed gold, sleep blue, diaper teal, everything else plain.
 function formLook(s){
   const kind=s?.kind||'';let key=kind==='quick'?s.what:kind;
-  if(kind==='edit'){const e=findEntry(s.id);key=e?.type==='other'?(e.what||'other'):(e?.type||'note');}
+  if(kind==='edit'){const e=editedEntry(s);key=e?.type==='other'?(e.what||'other'):(e?.type||'note');}
   const care={feed:'t-feed',bottle:'t-feed',pump:'t-feed',breast:'t-feed',sleep:'t-sleep',split:'t-sleep',diaper:'t-dia'}[key]||'t-plain';
   return {cls:care,icon:FORM_ICON[key]||'note'};
 }
@@ -1870,10 +2139,13 @@ function sheetShell(title, bodyHTML, save) {  // save: null (hidden) | {label, o
   const s=S.sheet,kind=s?.kind||'',always=!!save?.always;
   const hint = save && !save.on && !always && kind!=='correction' ? saveHint(s) || t('hintGeneric') : '';
   const retrying=S.retrySame===s,disabled=!save||(!save.on&&!always)||S.busy||S.photoBusy||!!S.pendingSheetOperation&&!retrying||hasUnresolvedSheet(s)&&!retrying;
-  const list=kind==='more'||kind==='settings',look=formLook(s),backLabel=S.tab==='more'?t('tabMore'):t('tabHome');
+  const backTabKey={home:'tabHome',log:'tabLog',charts:'tabCharts',photos:'tabPhotos',more:'tabMore'}[S.tab]||'tabHome';
+  const list=kind==='more'||kind==='settings',look=formLook(s),backLabel=s?.returnTo==='settings'?t('settings'):t(backTabKey);
+  const timerControl=(kind==='sleep'&&!s.manual&&(shownRun(S.sleepRun)||S.sleepPaused))||(kind==='feed'&&!s.manual&&(shownRun()||(s.tab==='pump'&&shownRun(S.pumpRun))));
+  const leaveBtn=timerControl?`<button type="button" class="back" data-act="cancel">${glyph('back')}${backLabel}</button>`:`<button type="button" class="back" data-act="cancel">${t('cancel')}</button>`;
   const hintEl=`<p class="save-hint" role="status" data-save-hint ${hint?'':'hidden'}>${esc(hint)}</p>`;  // beside Save when there is a Save; a form with no Save shows it above the body
   const head=list?`<header class="bar"><button type="button" class="back" data-act="cancel">${glyph('back')}${backLabel}</button><h1${kind==='settings'?' id="settings-title"':''}>${esc(title)}</h1><span></span></header>`
-    :`<header class="bar form-head"><button type="button" class="back" data-act="cancel">${t('cancel')}</button><h1>${iconBlock(look.icon)}${esc(title)}</h1><span></span></header>`;
+    :`<header class="bar form-head">${leaveBtn}<h1>${iconBlock(look.icon)}${esc(title)}</h1><span></span></header>`;
   const foot=save?`<div class="sh-foot">${hintEl}<button type="button" class="btn-primary" data-act="save"${always?' data-always':''} ${disabled?'disabled aria-disabled="true"':''}>${save.label}</button>${save.after||''}</div>`:'';
   const inner=list?bodyHTML:`<div class="sheet">${save?'':hintEl}${bodyHTML}</div>`;
   return `<div class="formscreen${save?' with-save':''}" data-sheet data-kind="${esc(kind)}" data-scroll-key="${esc(sheetKeyOf(s))}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="wrap ${list?'t-plain':look.cls}">${head}${messageHTML()}${inner}</div>${foot}</div>`;
@@ -1892,7 +2164,7 @@ function saveHint(s){if(!s||s.kind==='correction')return '';
   return SHEET_HINTS[s.kind]?.(s)||(SAVE_VALIDATORS[s.kind]?.(s)===false?t('hintGeneric'):'');}
 // Each hint names the first missing item; '' falls back to the generic hint while Save is off.
 const SHEET_HINTS={
-  duty:s=>SAVE_VALIDATORS.duty(s)?'':t('hintDuty'),
+  duty:s=>SAVE_VALIDATORS.duty(s)?'':t(S.duty?'hintDuty':'hintFirstDuty'),
   split:s=>validSplit(s)?'':t('splitInvalid'),
   edit:s=>!('valueEndHour' in s)||validEditRange(s,s.valueDur)?'':rangeHint(s,s.valueDur),
   quick:s=>s.what!=='tummy'&&s.what!=='bath'||SAVE_VALIDATORS.quick(s)?'':s.completed?t('hintTime'):positive(s.duration)?t('invalidDuration'):t('hintDuration'),
@@ -1907,7 +2179,7 @@ function feedHint(s){if(s.tab==='bottle')return !s.milk?t('hintMilk'):!(s.ml>0&&
 const chipB = (act, arg, on, label, cls = '') => `<button type="button" class="chip ${cls}" data-act="${act}" data-arg="${arg}" aria-pressed="${on}">${glyph('check')}${label}</button>`;
 function loggedByLocked(s){return !!(s.photo||s.photoFile)||(s.kind==='edit'&&!!S.entries.find(e=>e.id===s.id)?.photo);}
 function loggedByFields(s){
-  const original=s.kind==='edit'?findEntry(s.id):null;
+  const original=s.kind==='edit'?editedEntry(s):null;
   if(original?.type==='reminder')return '';
   const names=S.people.map(personName).filter(Boolean),locked=loggedByLocked(s),fallback=names.includes(original?.by)?original.by:personName(S.me);
   if(!locked)s.by??=fallback;
@@ -1947,7 +2219,7 @@ const noteLine=s=>s.noteOpen||s.note?field('eventNote',t('note'),s.note||''):`<b
 function moreDetails(s,{ended=false,note=true,extra=false,head='',tail=''}={}){
   return `<details class="more-details" data-more-details data-r="R4"${extra?' data-extra':''}${s.detailsOpen?' open':''}><summary class="textlink">${t('moreDetails')}${glyph('chev')}</summary><div class="details-body">${head}${field('manualDate',t('dayL'),s.manualDate||dayISO(0),'date')}${ended?endedField(s):''}${loggedByFields(s)}${note?textareaField('eventNote',t('note'),s.note||'',3):''}${tail}</div></details>`;
 }
-const amountInput=(id,ml,u,label,bad=false)=>`<input class="field" id="f-${id}" data-fid="${id}" data-amount type="text" inputmode="decimal" autocomplete="off" aria-label="${esc(label)}" value="${Number.isNaN(ml)?esc(S.sheet?.[id+'Text']??''):(ml?volNum(ml,u):(bad?'0':''))}"${bad?` aria-invalid="true" aria-describedby="ml-error"`:''}>`;
+const amountInput=(id,ml,u,label,bad=false)=>`<input class="field" id="f-${id}" data-fid="${id}" data-amount type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="${esc(label)}" value="${Number.isNaN(ml)?esc(S.sheet?.[id+'Text']??''):(ml?volNum(ml,u):(bad?'0':''))}"${bad?` aria-invalid="true" aria-describedby="ml-error"`:''}>`;
 const BOTTLE_MAX=400;
 const amountValid=s=>Number.isFinite(s?.ml)&&s.ml>0&&s.ml<=BOTTLE_MAX;
 const presetMl=(u,v)=>u==='oz'?rnd(v*ML,5):v;
@@ -1980,7 +2252,7 @@ function breastPanel(s){
   const nx=nextSide(),last=lastOf('feed')?.side;s.manualSide??=nx||'L';const side=s.manualSide;
   if(s.manual){
     const ok=!!s.manualSide&&positive(s.manualDuration)&&validDurationRange(s,'manualDate','hour','minute','period','manualDuration');
-    const minutes=`<div class="form-field"><label class="fl" for="f-manualDuration">${t('minutesL')}</label><input class="field" id="f-manualDuration" data-fid="manualDuration" type="text" inputmode="numeric" autocomplete="off" value="${esc(positive(s.manualDuration)?s.manualDuration:'')}"></div>`;
+    const minutes=`<div class="form-field"><label class="fl" for="f-manualDuration">${t('minutesL')}</label><input class="field" id="f-manualDuration" data-fid="manualDuration" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" value="${esc(positive(s.manualDuration)?s.manualDuration:'')}"></div>`;
     return {body:`${sideChips(s)}${startedField(s)}${endedField(s)}${minutes}${moreDetails(s,{extra:true})}`,save:{label:t('saveFeed'),on:ok,after:formLink(t('useTimer'),'manual')}};
   }
   const hint=id=>id===nx?t('nextSide'):id===last?t('lastSide'):'&nbsp;';
@@ -2088,7 +2360,7 @@ function moreSheet() {
 }
 // Language, units and appearance share one settings card.
 function settingsSheet(s) {
-  const portraitImg=S.portraitDraft?`<img class="mini-portrait" src="${esc(S.portraitDraft.url)}" alt="${esc(S.child?.name||'')}">`:S.child?.portrait?`<img class="mini-portrait" src="${esc(S.child.portrait)}" alt="${esc(S.child.name||'')}">`:LittleDaysBunny.svg('settings-bunny');
+  const portraitImg=S.portraitDraft?`<img class="mini-portrait" src="${esc(S.portraitDraft.url)}" alt="${esc(S.child?.name||'')}">`:S.child?.portrait?`<img class="mini-portrait" src="${esc(S.child.portrait)}" alt="${esc(S.child.name||'')}">`:LittleDaysBunny.svg('settings-bunny').replace(' data-idle','');
   const change=resourceAllowed('children','change')?`<label class="textlink portrait-upload">${t('changePhoto')}${glyph('chev')}<input class="portrait-file" type="file" accept="image/*" data-fid="portrait" aria-label="${t('changePhoto')}"></label>`:'';
   // No Save button: the pick saves itself. Retry shows only after an upload ended without saving, when the shared status bar has
   // no Retry of its own (a lost request locks the sheet and retries from there). A waiting pick or an open upload has no Retry.
@@ -2105,19 +2377,19 @@ function settingsSheet(s) {
   const nightOpen=!!s?.nightOpen;
   const care=S.careData?.exportOptIn?t('careConnected'):t('careNotConnected');
   return sheetShell(t('settings'),`<div class="wrap-settings">
-    ${group(t('onDutyRow'),`<div class="line"><strong>${esc(shownName(S.duty))}</strong><button type="button" class="textlink" data-act="duty" aria-label="${t('dutyAria')}">${t('change')}${glyph('chev')}</button></div>`)}
+    ${group(t('onDutyRow'),`<div class="line"><strong>${esc((S.duty?shownName(S.duty):t('unassigned')))}</strong><button type="button" class="textlink" data-act="duty" aria-label="${t('dutyAria')}">${t('change')}${glyph('chev')}</button></div>`)}
     ${group(t('baby'),`<div class="row t-plain">${portraitImg}<div><strong>${esc(name)}</strong>${age?`<span class="sub">${age}</span>`:''}</div>${change}</div>${draft}${err}`)}
     <div class="card settings-preferences">
     ${preference(t('language'),pick('lang',[['en','English'],['es','Español']],S.lang,'settings-lang-l'),'settings-lang-l')}
     ${preference(t('unitsL'),pick('units',[['metric','mL'],['us','oz']],unitsOf(),'settings-units-l'),'settings-units-l')}
-    ${preference(t('nightL'),nav(`<strong>${t('dimSchedule')}</strong><span class="sub">${dimWord}</span>`,'data-act="night-open"'))}
+    ${preference(t('nightL'),nav(`<strong>${t('dimSchedule')}</strong><span class="sub">${dimWord}</span>`,`data-act="night-open" aria-expanded="${nightOpen}"`))}
     ${nightOpen?`<section class="settings-card" data-night>${themeRow()}<div class="form-field"><span class="fl" id="night-buttons-l">${t('nightRules')}</span>${pick('night',[['on',t('fcOn')],['off',t('fcOff')]],S.night?'on':'off','night-buttons-l')}</div></section>`:''}
     </div>
     ${group(t('fcSetH'),`<div class="form-field"><span class="fl" id="fc-l">${t('fcSetL')}</span>${pick('forecast',[['on',t('fcOn')],['off',t('fcOff')]],S.preferences?.forecast==='off'?'off':'on','fc-l')}</div>`)}
     ${LittleDaysAlertsUI.settingsHTML({lang:S.lang,prefs:S.preferences,resourceAllowed,glyph,esc})}
     ${LittleDaysCryUI.settingsHTML()}
     ${LittleDaysAPI.careLink?group(t('careConn'),nav(`<strong class="conn">${S.careData?.exportOptIn?glyph('check'):''}${care}</strong>`,'data-act="open-care"'),'nav'):''}
-    <section class="card settings-card"><p class="line">${t('signedInAs')} <strong class="account-name">${esc(shownName(S.me))}</strong></p><button type="button" class="back" data-extra data-shell="logout">${t('logout')}</button></section></div>`,null);
+    ${accountHTML()}</div>`,null);
 }
 async function refreshCare() {
   S.careLoading=true;render();
@@ -2150,7 +2422,7 @@ function careSheet() {
   const list=confirmations.length?confirmations.map(item=>`<li><time>${esc(careDateTime(item.start))} ${t('tlTo')} ${esc(careDateTime(item.end))}</time> <button class="btn" type="button" data-act="care-revoke" data-arg="${esc(item.id)}" ${S.careLoading?'disabled':''}>${t('revoke')}</button></li>`).join(''):`<li>${t('careEmpty')}</li>`;
   const handoffs=history.map(item=>`<li><time>${esc(careDateTime(item.occurredAt))}</time>&nbsp;· ${esc(shownName(item.who))}${item.note?`&nbsp;· ${esc(item.note)}`:''}&nbsp;· ${esc(shownName(item.adult))}</li>`).join('')||`<li>${t('careEmpty')}</li>`;
   const start=S.sheet?.careStart||'',end=S.sheet?.careEnd||'';
-  return sheetShell(t('careTitle'),`<p><strong>${t('currentDuty')}:</strong> ${esc(shownName(S.duty||S.me))}</p><section class="care-share"><h3>${t('careShare')}</h3><button class="btn" type="button" data-act="care-toggle" aria-pressed="${data.exportOptIn===true}" ${S.careLoading?'disabled':''}>${data.exportOptIn?t('shareOn'):t('shareOff')}</button></section><section><h3>${t('careConfirm')}</h3>${careClockFields('careStart',start)}${careClockFields('careEnd',end)}<button class="btn solid" type="button" data-act="care-confirm" ${S.careLoading||!start||!end?'disabled':''}>${t('careConfirm')}</button></section><section><h3>${t('careListTitle')}</h3><ul class="care-list">${list}</ul></section><section><h3>${t('careHistory')}</h3><ul class="care-list">${handoffs}</ul></section>${S.message?`<p role="status">${esc(S.message)}</p>`:''}`,null);
+  return sheetShell(t('careTitle'),`<p><strong>${t('currentDuty')}:</strong> ${esc((S.duty?shownName(S.duty):t('unassigned')))}</p><section class="care-share"><h3>${t('careShare')}</h3><button class="btn" type="button" data-act="care-toggle" aria-pressed="${data.exportOptIn===true}" ${S.careLoading?'disabled':''}>${data.exportOptIn?t('shareOn'):t('shareOff')}</button></section><section><h3>${t('careConfirm')}</h3>${careClockFields('careStart',start)}${careClockFields('careEnd',end)}<button class="btn solid" type="button" data-act="care-confirm" ${S.careLoading||!start||!end?'disabled':''}>${t('careConfirm')}</button></section><section><h3>${t('careListTitle')}</h3><ul class="care-list">${list}</ul></section><section><h3>${t('careHistory')}</h3><ul class="care-list">${handoffs}</ul></section>${S.message?`<p role="status">${esc(S.message)}</p>`:''}`,null);
 }
 // A care form time ("2026-11-10T14:00") is local time, as in the other time forms. NaN when it does not read.
 function careInstant(value) {
@@ -2334,7 +2606,7 @@ function reminderSheet(s) {
 const pairChips=(act,label,vals,cur,cls='')=>`<div class="form-field"><span class="fl">${label}</span><div class="${vals.length===2?'pair':'chips'}" role="group" aria-label="${label}">${vals.map(([v,l])=>chipB(act,v,cur===v,l,cls)).join('')}</div></div>`;
 const editMore=(s,inner,extra=false)=>`<details class="more-details" data-more-details data-r="R4"${extra?' data-extra':''}${s.detailsOpen?' open':''}><summary class="textlink">${t('moreDetails')}${glyph('chev')}</summary><div class="details-body">${inner}</div></details>`;
 function editSheet(s) {
-  const e=findEntry(s.id);if(!e)return sheetShell(t('note'),'',null);
+  const e=editedEntry(s);if(!e)return sheetShell(t('note'),'',null);
   const own=['appointment','visit'].includes(e.what),saveKey={feed:'saveFeed',bottle:'saveFeed',pump:'savePumping',sleep:'saveSleep',diaper:'saveDiaper',note:'saveNote'}[e.type],save={label:t(!own&&saveKey||'save'),on:validEdit(e,s)};
   // Appointments and visits draw their own date, time and note in editOtherFields.
   if(own)return sheetShell(t('edit'),editOtherFields(e,s),save);
@@ -2411,9 +2683,9 @@ function editRange(s){
 }
 function splitDefaults(expected){const start=Date.parse(expected.start)/60000,end=Date.parse(expected.end)/60000,first=Math.floor(start)+1,last=Math.ceil(end)-1;if(last-first<1)return null;const woke=Math.max(first,Math.min(last-1,Math.floor((start+end)/2)));return {wokeAt:new Date(woke*60000).toISOString(),sleptAt:new Date(Math.min(last,woke+10)*60000).toISOString()};}
 function splitButton(e,s){return e.type==='sleep'&&/^sleep:\d+$/.test(String(e.id))&&['view','change','add'].every(action=>resourceAllowed('sleep',action))&&s.loadedRange&&splitDefaults(s.loadedRange.expected)?`<button type="button" class="btn" data-act="split" data-extra>${t('splitSleep')}</button>`:'';}
-function openSplit(s){const expected=s.loadedRange?.expected,defaults=expected&&splitDefaults(expected);if(!defaults)return;const woke=clockOf(instantMinutes(defaults.wokeAt)),slept=clockOf(instantMinutes(defaults.sleptAt));S.sheet={kind:'split',id:s.id,expected,wokeHour:woke.hh,wokeMinute:woke.mm,wokePeriod:woke.period,sleptHour:slept.hh,sleptMinute:slept.mm,sleptPeriod:slept.period};}
+function openSplit(s){const expected=s.loadedRange?.expected,defaults=expected&&splitDefaults(expected);if(!defaults)return;const woke=clockOf(instantMinutes(defaults.wokeAt)),slept=clockOf(instantMinutes(defaults.sleptAt));S.sheet={kind:'split',id:s.id,version:s.version,expected,wokeHour:woke.hh,wokeMinute:woke.mm,wokePeriod:woke.period,sleptHour:slept.hh,sleptMinute:slept.mm,sleptPeriod:slept.period};}
 function splitClock(s,prefix){const start=instantMinutes(s.expected.start),date=dayISO(dayOf(start));let minute=startMinutes(date,s[prefix+'Hour'],s[prefix+'Minute'],s[prefix+'Period']);if(minute===null)return NaN;if(minute<=start)minute+=1440;return Date.parse(localISOAt(minute));}
-function validSplit(s){return Date.parse(s.expected.start)<splitClock(s,'woke')&&splitClock(s,'woke')<splitClock(s,'slept')&&splitClock(s,'slept')<Date.parse(s.expected.end);}
+function validSplit(s){if(s.stale)return false;return Date.parse(s.expected.start)<splitClock(s,'woke')&&splitClock(s,'woke')<splitClock(s,'slept')&&splitClock(s,'slept')<Date.parse(s.expected.end);}
 function splitSheet(s){return sheetShell(t('splitSleep'),clockChoices('woke',s.wokeHour,s.wokeMinute,s.wokePeriod,t('wokeAt'))+clockChoices('slept',s.sleptHour,s.sleptMinute,s.sleptPeriod,t('sleptAt')),{label:t('save'),on:validSplit(s)});}
 function editFeedingFields(e,s){
   const vu=uLab(s.editVolUnit||'ml');
@@ -2473,7 +2745,7 @@ const EDIT_VALIDATORS={
   reminder:s=>s.valueRecipient===personName(S.me)&&['feed','sleep','medicine'].includes(s.valueWhat)&&validDate(s.valueDate)&&Number.isInteger(+s.valueHour)&&+s.valueHour>=1&&+s.valueHour<=12&&Number.isInteger(+s.valueMinute)&&+s.valueMinute>=0&&+s.valueMinute<=59&&['AM','PM'].includes(s.valuePeriod)
 };
 function positive(v){return validNumber(v)&&+v>0;}
-function validEdit(e,s){if(!e)return false;if(e.type==='reminder')return EDIT_VALIDATORS.reminder(s);const h=+s.hh,m=+s.mm;return validDate(s.editDate)&&Number.isInteger(h)&&h>=1&&h<=12&&Number.isInteger(m)&&m>=0&&m<=59&&['AM','PM'].includes(s.period)&&(EDIT_VALIDATORS[e.type]?.(s,e)??true);}
+function validEdit(e,s){if(s.stale||!e)return false;if(e.type==='reminder')return EDIT_VALIDATORS.reminder(s);const h=+s.hh,m=+s.mm;return validDate(s.editDate)&&Number.isInteger(h)&&h>=1&&h<=12&&Number.isInteger(m)&&m>=0&&m<=59&&['AM','PM'].includes(s.period)&&(EDIT_VALIDATORS[e.type]?.(s,e)??true);}
 function hasDraft(s){return !!(s?.dirty||s?.startDirty);}
 function dutySheet(s){const adults=S.people.map(personName).filter(Boolean);return sheetShell(t('dutyTitle'),`<div class="chips" role="group" aria-label="${t('dutyTitle')}">${adults.map(n=>chipB('dwho',n,s.who===n,esc(shownName(n)),'big3 sel-sleep')).join('')}</div>${textareaField('eventNote',t('note'),s.note||'',2,`aria-label="${t('handoff')}" placeholder="${t('optional')}"`)}`,{label:t('save'),on:SAVE_VALIDATORS.duty(s)});}
 function confirmSheet(s){
@@ -2492,7 +2764,7 @@ function localISOAt(offsetMinutes) {
   const date=dayISO(Math.floor(offsetMinutes/1440)),minute=((Math.floor(offsetMinutes)%1440)+1440)%1440;
   const [year,month,day]=date.split('-').map(Number),hour=Math.floor(minute/60),mins=minute%60,wanted=utcMs(year,month,day,hour,mins);
   let instant=wanted;
-  const partsFmt=new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const partsFmt=LittleDaysZone.fmt?LittleDaysZone.fmt('clock'):new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const seenAt=ms=>{const parts=partsFmt.formatToParts(new Date(ms)),get=k=>+parts.find(p=>p.type===k).value;return utcMs(get('year'),get('month'),get('day'),get('hour'),get('minute'));};
   for(let i=0;i<4;i++){
     const delta=wanted-seenAt(instant);if(!delta)return new Date(instant).toISOString();instant+=delta;
@@ -2556,11 +2828,26 @@ function sleepSpanText(item){
   return `${a.hm}${a.ap===b.ap?'':ap(a.ap)} ${es?'a':'to'} ${b.hm}${ap(b.ap)}`;
 }
 function sleepOverlapText(conflicts){const spans=conflicts.map(sleepSpanText);return spans.length===1?t('sleepOverlapOne',spans[0]):t('sleepOverlapMany',spans.length,spans.join(S.lang==='es'?' y ':' and '));}
+function recoverStaleEntry(error,context){
+  const owner=context.operationOwner,id=String(error.id||context.sheet?.id||''),operationId=owner?._operationId;
+  clearOperation(owner);clearOperation(context.sheet);context.release?.();delete S.pendingOps[operationId];clearOwnToast(operationId);
+  const swipe=S.swipeHidden?.get(id);
+  if(swipe){swipe.stale=true;S.swipeHidden.delete(id);if(S.swipeDel?.id===id)S.swipeDel=null;}
+  const entries=S.entries.filter(entry=>String(entry.id)!==id);
+  if(error.current&&!error.deleted)entries.push(error.current);
+  setEntries(entries.sort((a,b)=>a.t-b.t));
+  S.upcomingAppointments=(S.upcomingAppointments||[]).filter(entry=>String(entry.id)!==id);
+  if(error.current?.what==='appointment'&&error.current.t>=0)S.upcomingAppointments.push(error.current);
+  if(context.sheet)context.sheet.stale=true;
+  S.pendingSheetOperation=null;S.retrySame=null;S.retryAction=null;S.busy=false;
+  S.message=S.writeError=context.sheet?t(error.deleted?'deletedDraft':'staleDraft'):t(error.deleted?'deletedSwipe':'staleSwipe');render();
+}
 async function recoverWrite(error,label,context={}){
   const owner=context.operationOwner;
+  if(error?.code==='stale_entry'){recoverStaleEntry(error,context);return;}
   if(error?.status===401&&S.auth==='ready'){clearOperation(owner);context.release?.();context.onTerminal?.(error);await signInAgain(true);return;}
   if(rejectedRequest(error)){clearOperation(owner);context.release?.();if(context.onTerminal)context.onTerminal(error);S.message=S.writeError=writeErrorText(error);render();return;}
-  if(error.status===409){const timerRejected=!!(owner?._preparedSwitch||owner?._preparedStop);if(timerRejected)clearOperation(owner);context.release?.();if(!context.sheet)context.onTerminal?.(error);S.pendingSheetOperation=timerRejected||!context.sheet?null:context.sheet;try{const state=await LittleDaysAPI.state();if(applyServerData(state)==='applied')resumePendingOperations(state.pendingOperations);}catch(_){}S.retrySame=null;S.retryAction=null;S.message=S.writeError=error.message||t('saveFailed');render();return;}
+  if(error.status===409){const rejected=context.sheet?.kind==='duty'||!!(owner?._preparedSwitch||owner?._preparedStop);if(rejected)clearOperation(owner);context.release?.();if(!context.sheet)context.onTerminal?.(error);S.pendingSheetOperation=rejected||!context.sheet?null:context.sheet;try{const state=await LittleDaysAPI.state();if(applyServerData(state)==='applied')resumePendingOperations(state.pendingOperations);}catch(_){}S.retrySame=null;S.retryAction=null;S.message=S.writeError=error.message||t('saveFailed');render();return;}
   if(!error.operationId){S.message=S.writeError=writeErrorText(error);render();return;}
   try{const result=await LittleDaysAPI.operation(error.operationId);await acceptWrite(result,label,{...context,operationId:error.operationId});}
   catch(checkError){// A refused split, or a save the check found refused for an overlap, is final: no Check again. An overlap names the saved sleep.
@@ -2591,7 +2878,7 @@ function clearOwnToast(id){if(!S.toast?.pending||S.toast.undoId===id){clearTimeo
 // A success message clears itself after 4 seconds unless something replaced it.
 function showDone(label){const done=typeof label==='function'?label():label||'';S.message=done;if(done)setTimeout(()=>{if(S.message===done){S.message='';render();}},4000);}
 function localClock(iso){
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso));
+  const parts=(LittleDaysZone.fmt?LittleDaysZone.fmt('clock'):new Intl.DateTimeFormat('en-CA',{timeZone:LittleDaysZone.get(),year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})).formatToParts(new Date(iso));
   const v=k=>parts.find(p=>p.type===k)?.value||'',hour24=+v('hour');
   return {date:`${v('year')}-${v('month')}-${v('day')}`,hour:String(hour24%12||12),hour24,minute:v('minute'),period:hour24>=12?'PM':'AM'};
 }
@@ -2662,6 +2949,7 @@ function announceSaved(result,id,label,context){
   if(result.nextTimerFailed){const key=result.nextTimerAmbiguous?'switchNextAmbiguous':'switchNextFailed';S.message=t(key);showDone(()=>t(key));return;}
   if(result.sleepDiscarded)label=()=>ft('sleepDiscarded');
   if(result.sleepEnded)label=()=>ft('autoSleepEnded');
+  if(result.sleepStillRunning)label=()=>t('sleepStillRunning');
   if(context.detailsToast&&result.id&&offerDetailsWhenSaved(result.id,label))return;
   if(context.undoable===false||!result.undoUntil||context.toast===false)showDone(label);else setToast(label,id,result.undoUntil,false);
 }
@@ -2765,19 +3053,19 @@ function editHealthValues(e,s){if(e.type==='diaper')Object.assign(e,{kind:s.valu
 function editOtherValues(e,s){if(e.type==='other'&&e.what==='solids')Object.assign(e,{food:s.valueFood.trim(),foodId:LITTLE_DAYS_FOODS.resolve(s.valueFood),preference:s.valuePreference===undefined?e.preference??null:s.valuePreference,amount:s.valueAmount===''?null:+s.valueAmount});if(e.type==='other'&&(e.what==='tummy'||e.what==='bath'))Object.assign(e,{dur:s.valueCompleted?null:(s.valueDur===''?null:+s.valueDur),completed:!!s.valueCompleted});}
 function reminderPayload(recipient,what,date,hour,minute,period,enabled){const day=isoDay(date),h=+hour,m=+minute;if(!Number.isFinite(day)||!Number.isInteger(h)||h<1||h>12||!Number.isInteger(m)||m<0||m>59)throw new Error(t('saveFailed'));return {recipient,what,scheduledAt:localISOAt(day*1440+(h%12+(period==='PM'?12:0))*60+m),enabled:!!enabled};}
 function editForAPI(e,s){
-  const body=withLoggedBy(eventForAPI(e),s);
+  const body={...withLoggedBy(eventForAPI(e),s),version:s.version};
   if(e.type==='med'&&s.loadedTime?.timeISO&&s.editDate===s.loadedTime.date&&s.hh===s.loadedTime.hh&&s.mm===s.loadedTime.mm&&s.period===s.loadedTime.period)body.time=s.loadedTime.timeISO;
   if(!s.loadedRange)return body;
   const r=editRange(s);return {...body,time:r.startISO,start:r.startISO,end:r.endISO,duration:r.dur,expected:s.loadedRange.expected};
 }
-async function saveEdit(s){const original=findEntry(s.id);if(!original||!validEdit(original,s))return;const e={...original};editBase(e,s);editEntryValues(e,s);let body=e.type==='reminder'?reminderPayload(s.valueRecipient,s.valueWhat,s.valueDate,s.valueHour,s.valueMinute,s.valuePeriod,s.valueEnabled):editForAPI(e,s);if((e.type==='note'||e.what==='mile')&&s.photoRemoved&&!s.photoFile)body.removePhoto=true;body=s._preparedBody||(s._preparedBody=body);
+async function saveEdit(s){const original=editedEntry(s);if(s.stale||!original||!validEdit(original,s))return;const e={...original};editBase(e,s);editEntryValues(e,s);let body=e.type==='reminder'?reminderPayload(s.valueRecipient,s.valueWhat,s.valueDate,s.valueHour,s.valueMinute,s.valuePeriod,s.valueEnabled):editForAPI(e,s);if((e.type==='note'||e.what==='mile')&&s.photoRemoved&&!s.photoFile)body.removePhoto=true;body=s._preparedBody||(s._preparedBody=body);
   const draft=S.sheet,op=operationFor(s);S.busy=true;S.message='';render();try{const result=e.type==='reminder'?await LittleDaysAPI.writes.saveReminder(e.id,body,op):draft.photoFile?await LittleDaysAPI.writes.savePhoto({...body,id:e.id},draft.photoFile,op):await LittleDaysAPI.writes.updateEntry(e.id,body,op);const ctx={sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!(draft.photoFile||body.removePhoto||original.photo),operationOwner:s,growth:e.type==='growth'};await acceptWrite(result,()=>t('saved'),ctx);}catch(error){await recoverWrite(error,()=>t('saved'),{sheet:draft,close:true,photoSheet:draft?.photoFile?draft:null,photoChanged:!!(draft.photoFile||body.removePhoto||original.photo),operationOwner:s,growth:e.type==='growth',retry:()=>saveEdit(s)});}finally{S.busy=false;render();}}
 async function deleteEntry(s){if(!s)return;S.stopOpener=S.lastClick||'';S.confirmDelete={sheet:s,draft:S.sheet,more:{},at:{sheet:S.sheet,tab:S.tab}};render();}
 // The delete request itself, for the edit form (draft = its open form) and the Timeline swipe (no form; `more` adds its own callbacks and wording).
-async function removeEntry(s,draft,more={}){const owner=s._deleteOperation||(s._deleteOperation={}),op=operationFor(owner),label=more.label||(()=>t('saved')),isRem=String(s.id).startsWith('reminder:'),ctx={sheet:draft,close:!!draft,operationOwner:owner,growth:S.entries.some(x=>String(x.id)===String(s.id)&&x.type==='growth'),photoChanged:S.entries.some(x=>String(x.id)===String(s.id)&&!!x.photo),retry:()=>removeEntry(s,draft,more),...more};S.busy=true;S.message='';render();try{const result=isRem?await LittleDaysAPI.writes.deleteReminder(s.id,op,more.keepalive):await LittleDaysAPI.writes.deleteEntry(s.id,op,more.keepalive);await acceptWrite(result,label,ctx);}catch(error){await recoverWrite(error,label,ctx);}finally{S.busy=false;render();}}
+async function removeEntry(s,draft,more={}){const owner=s._deleteOperation||(s._deleteOperation={}),op=operationFor(owner),label=more.label||(()=>t('saved')),isRem=String(s.id).startsWith('reminder:'),ctx={sheet:draft,close:!!draft,operationOwner:owner,growth:S.entries.some(x=>String(x.id)===String(s.id)&&x.type==='growth'),photoChanged:S.entries.some(x=>String(x.id)===String(s.id)&&!!x.photo),retry:()=>removeEntry(s,draft,more),...more};S.busy=true;S.message='';render();try{const result=isRem?await LittleDaysAPI.writes.deleteReminder(s.id,op,more.keepalive):await LittleDaysAPI.writes.deleteEntry(s.id,op,more.keepalive,s.version);await acceptWrite(result,label,ctx);}catch(error){await recoverWrite(error,label,ctx);}finally{S.busy=false;render();}}
 async function saveSplit(s){
-  if(!validSplit(s))return;
-  const body=s._preparedBody||(s._preparedBody={wokeAt:new Date(splitClock(s,'woke')).toISOString(),sleptAt:new Date(splitClock(s,'slept')).toISOString(),expected:s.expected}),op=operationFor(s),context={sheet:s,close:true,operationOwner:s,retry:()=>saveSplit(s)};
+  if(s.stale||!validSplit(s))return;
+  const body=s._preparedBody||(s._preparedBody={wokeAt:new Date(splitClock(s,'woke')).toISOString(),sleptAt:new Date(splitClock(s,'slept')).toISOString(),expected:s.expected,version:s.version}),op=operationFor(s),context={sheet:s,close:true,operationOwner:s,retry:()=>saveSplit(s)};
   S.busy=true;S.message='';render();
   try{await acceptWrite(await LittleDaysAPI.writes.splitEntry(s.id,body,op),()=>t('savedSleep'),context);}
   catch(error){await recoverWrite(error,()=>t('savedSleep'),context);}
@@ -2812,7 +3100,7 @@ async function saveGrowth(s){
   if(e.kg||e.cm||e.head)return addEntries([e],()=>t('savedItem',t('growth')),null,{growth:true});
 }
 async function saveReminder(s){const draft=S.sheet,body=reminderPayload(s.recipient,s.what,s.date,s.hour,s.minute,s.period,s.enabled),op=operationFor(s);S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveReminder(s.id||null,body,op);await acceptWrite(result,()=>t('reminderLimited'),{sheet:draft,close:true,operationOwner:s});}catch(error){await recoverWrite(error,()=>t('reminderLimited'),{sheet:draft,close:true,operationOwner:s,retry:()=>saveReminder(s)});}finally{S.busy=false;render();}}
-async function saveDuty(s){const draft=S.sheet,op=operationFor(s),onSaved=s.returnTo==='settings'?()=>{S.sheet={kind:'settings'};void LittleDaysAlertsUI.refresh(render);}:null;S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveDuty(s.who,s.note||'',op);await acceptWrite(result,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,onSaved});}catch(error){await recoverWrite(error,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,onSaved,retry:()=>saveDuty(s)});}finally{S.busy=false;render();}}
+async function saveDuty(s){const draft=S.sheet,op=operationFor(s),onSaved=s.returnTo==='settings'?()=>{S.sheet={kind:'settings'};void LittleDaysAlertsUI.refresh(render);}:null;S.busy=true;S.message='';render();try{const result=await LittleDaysAPI.writes.saveDuty(s.who,s.note||'',op,s.expectedDutyVersion);await acceptWrite(result,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,onSaved});}catch(error){await recoverWrite(error,()=>t('savedItem',t('dutyTitle')),{sheet:draft,close:true,operationOwner:s,onSaved,retry:()=>saveDuty(s)});}finally{S.busy=false;render();}}
 async function persistPreferences(values,retry=false){if(S.busy||S.pendingSheetOperation&&!retry)return;const fingerprint=JSON.stringify(values);if(S.preferenceFingerprint!==fingerprint){S.preferenceFingerprint=fingerprint;S.preferenceOperation=null;}S.preferenceOperation||=crypto.randomUUID();S.busy=true;S.message=t('saving');render();const ctx={undoable:false,toast:false,onSaved:()=>{S.preferenceOperation=null;S.preferenceFingerprint='';},onTerminal:()=>{S.preferenceOperation=null;S.preferenceFingerprint='';},retry:()=>persistPreferences(values,true)};try{const result=await LittleDaysAPI.writes.savePreferences({...S.preferences,...values},S.preferenceOperation);await acceptWrite(result,'',ctx);}catch(error){await recoverWrite(error,'',ctx);}finally{S.busy=false;render();}}
 async function save() {
   const s=S.sheet;if(!s||S.busy||S.photoBusy||S.pendingSheetOperation&&S.retrySame!==s||hasUnresolvedSheet(s)&&S.retrySame!==s)return;
@@ -2851,9 +3139,11 @@ function changeStart(kind){
   // The typed time stays until the change is confirmed. A confirmation without fresh state moves the shown start here.
   // The start is fixed when sent, so a reply after midnight keeps its day. The change has its own save ID,
   // so a pump start from this form while the change is unconfirmed never reuses it.
+  // Close back to Home when opened from the Home running-card clock and no unsaved note exists; otherwise stay open so typed notes or pump amounts are kept.
+  const closeAfter=!!s.closeOnStartSave&&!s.dirty;
   const start=localISOAt(at),owner=s._startChange||(s._startChange={});
-  const onSaved=res=>{if(s.early===kind)s.early=null;s.startDirty=false;const run=activeTimer(kind);if(!res.state&&run?.id===r.id)Object.assign(run,{t0:at,startedAt:start});};
-  return timerRequest(op=>LittleDaysAPI.writes.changeTimerStart(r.id,start,op),()=>t('startChanged',clk(at)),{close:false,toast:false,undoable:false,keepOpen:true,owner,onSaved});
+  const onSaved=res=>{if(s.early===kind)s.early=null;s.startDirty=false;s.closeOnStartSave=false;const run=activeTimer(kind);if(!res.state&&run?.id===r.id)Object.assign(run,{t0:at,startedAt:start});};
+  return timerRequest(op=>LittleDaysAPI.writes.changeTimerStart(r.id,start,op),()=>t('startChanged',clk(at)),{close:closeAfter,toast:false,undoable:false,keepOpen:!closeAfter,owner,onSaved});
 }
 function changeSide(){
   const s=S.sheet,run=shownRun();
@@ -2930,14 +3220,14 @@ function clockOf(t){const m=((Math.floor(t)%1440)+1440)%1440,h=Math.floor(m/60);
 function currentClock(){const c=clockOf(nowM());return {hour:c.hh,minute:c.mm,period:c.period};}
 // Typed time text belongs to the boxes on screen. A tab or mode change drops it, so old text cannot set a hint.
 function dropClockText(s){for(const k of Object.keys(s))if(/Clock$/.test(k))delete s[k];}
-function editAction(arg){const e=findEntry(arg);if(e){const c=clockOf(e.t),sides=e.sideAmounts||{},editDate=dayISO(dayOf(e.t)),u=unitsOf(),editVolUnit=DEFU.vol(u),editWtUnit=DEFU.wt(u),editLenUnit=DEFU.len(u),volShow=v=>v!=null&&v!==''?(editVolUnit==='oz'?volNum(v,'oz'):v):'',wtShow=v=>v!=null&&v!==''?(editWtUnit==='lb'?trimN(+v/(OZ_KG*16)):v):'',lenShow=v=>v!=null&&v!==''?(editLenUnit==='in'?trimN(+v/2.54):v):'';S.sheet=S.drafts.edit?.id===e.id?S.drafts.edit:{kind:'edit',id:e.id,editDate,...c,...editEnd(e),...loadedEdit(e),editVolUnit,editWtUnit,editLenUnit,loadedTime:e.type==='med'&&e.timeISO?{date:editDate,hh:c.hh,mm:c.mm,period:c.period,timeISO:e.timeISO}:null,editNote:e.type==='note'?(e.text||''):(e.note||''),editTitle:e.title||'',valueTitle:e.title||'',valueProvider:e.provider||'',valueLocation:e.location||'',valueReason:e.reason||'',valueObservations:e.observations||'',valueInstructions:e.instructions||'',valueWeightKg:wtShow(e.weightKg),valueLengthCm:lenShow(e.lengthCm),valueHeadCm:lenShow(e.headCm),valueFollowUp:e.followUpDate||'',valueSide:e.side,valueDur:e.dur,valueNap:e.nap,valueCompleted:e.completed,valueFood:e.food||'',valueAmount:e.amount??'',valueMl:volShow(e.ml),valueLeftMl:volShow(sides.L??e.leftMl),valueRightMl:volShow(sides.R??e.rightMl),valueMilk:e.milk,valueKind:e.kind,valueTex:e.tex,valueCol:e.col,valueName:e.name,valueDose:e.dose,valueUnit:e.unit,valueNext:e.next!=null?String(e.next):'',valueTempUnit:DEFU.temp(u),valueTemp:e.c!=null?String(u==='us'?trimN(c2f(e.c)):e.c):'',valueKg:wtShow(e.kg),valueCm:lenShow(e.cm),valueHead:lenShow(e.head),valueRecipient:e.recipient,valueWhat:e.what,valueEnabled:e.enabled,valueDate:validDate(e.day)?e.day:editDate,valueHour:String(e.hour||12),valueMinute:pad(e.minute||0),valuePeriod:e.period||'AM',photo:e.photo,photoName:e.photoName};if(e.type==='reminder')void LittleDaysAlertsUI.refresh(render);}delete S.drafts.edit;}
+function editAction(arg){const e=findEntry(arg);if(e){const c=clockOf(e.t),sides=e.sideAmounts||{},editDate=dayISO(dayOf(e.t)),u=unitsOf(),editVolUnit=DEFU.vol(u),editWtUnit=DEFU.wt(u),editLenUnit=DEFU.len(u),volShow=v=>v!=null&&v!==''?(editVolUnit==='oz'?volNum(v,'oz'):v):'',wtShow=v=>v!=null&&v!==''?(editWtUnit==='lb'?trimN(+v/(OZ_KG*16)):v):'',lenShow=v=>v!=null&&v!==''?(editLenUnit==='in'?trimN(+v/2.54):v):'';S.sheet=S.drafts.edit?.id===e.id?S.drafts.edit:{kind:'edit',id:e.id,entrySnapshot:{...e},version:e.version,editDate,...c,...editEnd(e),...loadedEdit(e),editVolUnit,editWtUnit,editLenUnit,loadedTime:e.type==='med'&&e.timeISO?{date:editDate,hh:c.hh,mm:c.mm,period:c.period,timeISO:e.timeISO}:null,editNote:e.type==='note'?(e.text||''):(e.note||''),editTitle:e.title||'',valueTitle:e.title||'',valueProvider:e.provider||'',valueLocation:e.location||'',valueReason:e.reason||'',valueObservations:e.observations||'',valueInstructions:e.instructions||'',valueWeightKg:wtShow(e.weightKg),valueLengthCm:lenShow(e.lengthCm),valueHeadCm:lenShow(e.headCm),valueFollowUp:e.followUpDate||'',valueSide:e.side,valueDur:e.dur,valueNap:e.nap,valueCompleted:e.completed,valueFood:e.food||'',valueAmount:e.amount??'',valueMl:volShow(e.ml),valueLeftMl:volShow(sides.L??e.leftMl),valueRightMl:volShow(sides.R??e.rightMl),valueMilk:e.milk,valueKind:e.kind,valueTex:e.tex,valueCol:e.col,valueName:e.name,valueDose:e.dose,valueUnit:e.unit,valueNext:e.next!=null?String(e.next):'',valueTempUnit:DEFU.temp(u),valueTemp:e.c!=null?String(u==='us'?trimN(c2f(e.c)):e.c):'',valueKg:wtShow(e.kg),valueCm:lenShow(e.cm),valueHead:lenShow(e.head),valueRecipient:e.recipient,valueWhat:e.what,valueEnabled:e.enabled,valueDate:validDate(e.day)?e.day:editDate,valueHour:String(e.hour||12),valueMinute:pad(e.minute||0),valuePeriod:e.period||'AM',photo:e.photo,photoName:e.photoName};if(e.type==='reminder')void LittleDaysAlertsUI.refresh(render);}delete S.drafts.edit;}
 function sheetAction(a,arg){const s=S.sheet;switch(a){
     // A pump timer or a manual draft would hide the picker: show the running timer's own panel (Gemini r1).
-    case 'open-change-start': if(!activeTimer(arg))break;formAction(arg==='feed'?'open-feed':'open-sleep');Object.assign(S.sheet,{manual:false},arg==='feed'?{tab:shownRun()?.side==='bottle'?'bottle':'breast'}:{});feedAction('change-start',arg);break;
+    case 'open-change-start': if(!activeTimer(arg))break;formAction(arg==='feed'?'open-feed':'open-sleep');Object.assign(S.sheet,{manual:false,closeOnStartSave:true},arg==='feed'?{tab:shownRun()?.side==='bottle'?'bottle':'breast'}:{});feedAction('change-start',arg);break;
     case 'split':openSplit(s);break;
     case 'ftab':{const was=allowsZeroLength(s);if(s.early==='switch')s.early=null;s.tab=arg;dropClockText(s);resetRangeOnTab(s,was);break;}
     case 'logged-by':if(!loggedByLocked(s)){s.by=arg;s.dirty=true;}break;
-    case 'duty': S.sheet = {kind: 'duty', who: S.duty, returnTo: S.sheet?.kind==='settings'?'settings':null}; break;
+    case 'duty': S.sheet = {kind: 'duty', who: S.duty, expectedDutyVersion:S.dutyVersion, returnTo: S.sheet?.kind==='settings'?'settings':null}; break;
     case 'cancel': case 'scrim': if(S.sheet?.kind==='correction')return cancelCorrection(S.sheet);if(S.sheet?.kind==='discard'){S.sheet=S.sheet.draft;break;}if(S.sheet&&hasDraft(S.sheet)){S.sheet={kind:'discard',draft:S.sheet};break;}S.sheet=S.sheet?.returnTo==='settings'?{kind:'settings'}:null;if(S.sheet?.kind==='settings')void LittleDaysAlertsUI.refresh(render);break;
     case 'keep': S.sheet=s.draft;break;
     case 'discard': {const after=s.after,back=s.draft?.returnTo==='settings';releaseDraft(s.draft);delete S.drafts[s.draft.kind];S.sheet=back&&!after?{kind:'settings'}:null;if(S.sheet?.kind==='settings')void LittleDaysAlertsUI.refresh(render);if(S.retrySame===s.draft){clearOperation(s.draft);S.retrySame=null;S.pendingSheetOperation=null;S.retryAction=null;S.message='';}if(after?.type==='shortcut')openShortcut(after.arg);break;}
@@ -3116,7 +3406,14 @@ function act(a,arg){if(a.startsWith('cry-')&&LittleDaysCryUI.handle(a,arg))retur
 // Dim theme: the rules live in theme.js, which also sets the theme before the first paint.
 const themeMode=()=>LittleDaysTheme.mode(),dimOn=()=>LittleDaysTheme.dimOn();
 function setThemeMode(m){LittleDaysTheme.set(m);syncTheme();}
-function syncTheme(){LittleDaysTheme.apply();}
+const CARE_TINT_VAR={'t-feed':'--feed-tint','t-sleep':'--sleep-tint','t-dia':'--dia-tint'};
+function syncTheme(){
+  LittleDaysTheme.apply();
+  if(S.auth==='ready'&&S.sheet&&!['discard','confirm','normal','more','settings'].includes(S.sheet.kind)&&!LittleDaysCryUI.open()&&!LittleDaysReportsUI.open()&&!LittleDaysExtrasUI.open()){
+    const v=CARE_TINT_VAR[formLook(S.sheet).cls];
+    if(v){const tint=getComputedStyle(document.documentElement).getPropertyValue(v).trim();if(tint)LittleDaysTheme.apply(tint);}
+  }
+}
 const $ = q => document.querySelector(q);
 // The stop confirm (round 3): a small sheet at the bottom over the running screen, with the live Stop and a way back.
 function confirmStopHTML(){
@@ -3150,12 +3447,13 @@ function appHTML() {
   const screen=S.tab==='home'?homeHTML():S.tab==='log'?timelineHTML():S.tab==='charts'?chartsHTML():S.tab==='more'?moreTabHTML():photosHTML();
   const body=chat?chatHTML():`<div class="scroll" data-scroll="${S.tab}">${screen}</div>${tabBarHTML()}`;
   const hasOverlay=!!S.confirmStop||!!S.confirmDelete;
-  return `<div class="${cls}" lang="${S.lang}"><input id="retry-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" hidden><div class="main" ${S.sheet||hasOverlay||layerOpen?'inert':''}>${top}${body}</div>${hasOverlay||LittleDaysCryUI.sheetOpen()?sh.replace('data-sheet','inert data-sheet'):sh}${cry}${reports}${extras}${toast}${confirmStopHTML()}${confirmDeleteHTML()}</div>`;
+  return `<div class="${cls}" lang="${S.lang}"><input id="retry-photo-picker" type="file" accept="image/jpeg,image/png,image/webp" hidden><div class="main" ${S.sheet||hasOverlay||layerOpen?'inert':''}>${top}${body}</div><div class="form-scrim" aria-hidden="true"></div>${hasOverlay||LittleDaysCryUI.sheetOpen()?sh.replace('data-sheet','inert data-sheet'):sh}${cry}${reports}${extras}${toast}${confirmStopHTML()}${confirmDeleteHTML()}</div>`;
 }
 const keyOf = e => e && e.dataset ? (e.dataset.focus ? 'focus|' + e.dataset.focus : e.dataset.act ? e.dataset.act + '|' + (e.dataset.arg || '') : e.dataset.fid ? 'fid|' + e.dataset.fid : '') : '';
 // Skip the page behind an open sheet: the Home dock and the Sleep sheet both hold Stop sleep.
 const byKey = k => k && [...document.querySelectorAll('[data-act],[data-fid],[data-focus]')].find(e => keyOf(e) === k && !e.closest('[inert]'));
 function messageHTML() {
+  if(!S.message&&!S.retryAction&&S.unavailableResources?.length)return `<div class="status-message" data-status role="status"><p>${esc(t('recordsUnavailable'))}</p></div>`;
   if(!S.message&&!S.retryAction)return '';
   const uncertain=['pollFailed','unknownSave','saveNotConfirmed','retrySame','photoRetry','reviewConflict'].some(key=>S.message===t(key));
   const partial=!!S.partialMessage&&S.message===S.partialMessage;
@@ -3170,39 +3468,54 @@ function selectChartDay(date,toggle=false,source=S.chartSource) {
   syncChartSelection();
 }
 // A tap or a drag on the bars of one chart picks the day under the finger.
-function chartDayAt(event,root) {
-  const box=root.querySelector('.hit').getBoundingClientRect(), dates=root.querySelector('.hit').dataset.dates.split('|');
-  return dates[Math.max(0,Math.min(dates.length-1,Math.floor((event.clientX-box.left)/box.width*dates.length)))];
+function chartDayAtX(clientX,box,dates) {
+  if(!box.width||!dates.length)return '';
+  return dates[Math.max(0,Math.min(dates.length-1,Math.floor((clientX-box.left)/box.width*dates.length)))];
 }
 document.addEventListener('pointerdown',event=>{
   if(!event.isPrimary||chartDrag)return;
   const root=event.target.closest?.('.plot[data-select]');
-  if(!root||(event.pointerType==='mouse'&&event.button!==0)||!event.target.closest('.hit'))return;
-  const date=chartDayAt(event,root);if(!date)return;
-  chartDrag={id:event.pointerId,root,date,x:event.clientX,y:event.clientY,moved:false};root.setPointerCapture(event.pointerId);
+  const hit=root&&event.target.closest?.('.hit');
+  if(!root||!hit||(event.pointerType==='mouse'&&event.button!==0))return;
+  const box=hit.getBoundingClientRect(),dates=hit.dataset.dates.split('|'),date=chartDayAtX(event.clientX,box,dates);
+  if(!date)return;
+  const prevDetail=S.chartDetail,prevSource=S.chartSource,wasSelected=S.chartDetail===date&&S.chartSource===root.dataset.chart;
+  chartDrag={id:event.pointerId,root,box,dates,x:event.clientX,y:event.clientY,moved:false,captured:false,wasSelected,prevDetail,prevSource,lastDate:date};
+  selectChartDay(date,false,root.dataset.chart);
 });
 document.addEventListener('pointermove',event=>{
   if(!chartDrag||event.pointerId!==chartDrag.id)return;
+  if(!chartDrag.root.isConnected){endChartDrag();return;}
   const dx=Math.abs(event.clientX-chartDrag.x),dy=Math.abs(event.clientY-chartDrag.y);
-  if(!chartDrag.moved&&dy>Math.max(8,dx)){endChartDrag();return;}
-  if(dx>4&&dx>=dy)chartDrag.moved=true;
-  const date=chartDayAt(event,chartDrag.root);
-  if(chartDrag.moved&&date){selectChartDay(date,false,chartDrag.root.dataset.chart);}
+  if(!chartDrag.moved&&dy>Math.max(8,dx)){
+    S.chartDetail=chartDrag.prevDetail;S.chartSource=chartDrag.prevSource;syncChartSelection();
+    endChartDrag();return;
+  }
+  if(!chartDrag.moved&&dx>4&&dx>=dy){
+    chartDrag.moved=true;
+    try{chartDrag.root.setPointerCapture(event.pointerId);chartDrag.captured=true;}catch{}
+  }
+  if(chartDrag.moved){
+    const date=chartDayAtX(event.clientX,chartDrag.box,chartDrag.dates);
+    if(date&&date!==chartDrag.lastDate){chartDrag.lastDate=date;selectChartDay(date,false,chartDrag.root.dataset.chart);}
+  }
 });
 function endChartDrag() {
-  if(!chartDrag)return;
+  const d=chartDrag;if(!d)return;
   chartDrag=null;
+  try{if(d.captured&&d.root.hasPointerCapture?.(d.id))d.root.releasePointerCapture(d.id);}catch{}
   if(S.chartDirty&&!S.sheet&&!S.toast)render();
 }
 document.addEventListener('pointerup',event=>{
   if(!chartDrag||event.pointerId!==chartDrag.id)return;
-  const root=chartDrag.root, date=chartDayAt(event,root);
-  if(date)selectChartDay(date,!chartDrag.moved,root.dataset.chart);
+  const d=chartDrag,date=chartDayAtX(event.clientX,d.box,d.dates);
+  if(!d.moved&&d.wasSelected)selectChartDay(date,true,d.root.dataset.chart);
+  else if(date&&date!==d.lastDate)selectChartDay(date,false,d.root.dataset.chart);
   endChartDrag();
 });
-document.addEventListener('pointercancel',event=>{if(chartDrag&&event.pointerId===chartDrag.id)endChartDrag();});
-document.addEventListener('lostpointercapture',event=>{if(chartDrag&&event.target===chartDrag.root)endChartDrag();});
-window.addEventListener('blur',endChartDrag);
+document.addEventListener('pointercancel',event=>{if(chartDrag&&event.pointerId===chartDrag.id){S.chartDetail=chartDrag.prevDetail;S.chartSource=chartDrag.prevSource;syncChartSelection();endChartDrag();}});
+document.addEventListener('lostpointercapture',event=>{if(chartDrag&&event.target===chartDrag.root&&(!event.pointerId||event.pointerId===chartDrag.id)){if(!chartDrag.moved){S.chartDetail=chartDrag.prevDetail;S.chartSource=chartDrag.prevSource;syncChartSelection();}endChartDrag();}});
+window.addEventListener('blur',()=>{if(chartDrag&&!chartDrag.moved){S.chartDetail=chartDrag.prevDetail;S.chartSource=chartDrag.prevSource;syncChartSelection();}endChartDrag();});
 // The arrow keys move the pick from the chart's slider. Enter or Space on the picked day clears it.
 document.addEventListener('keydown',event=>{
   const hit=event.target.closest?.('.plot[data-select] .hit');
@@ -3215,56 +3528,87 @@ document.addEventListener('keydown',event=>{
   else if(event.key!=='Enter'&&event.key!==' ')return;
   event.preventDefault();selectChartDay(dates[next],event.key==='Enter'||event.key===' ',hit.closest('.plot').dataset.chart);
 });
-// Full-screen swipe-to-dismiss follows standard iOS left-to-right direction starting past the 28 px Safari edge, covering forms, Crying, Reports, and Sleep plan (owner, 2026-12-02).
+// Full-screen swipe-to-dismiss follows standard iOS left-to-right direction. In Safari browser mode it starts past the 28 px edge; standalone PWAs have no Safari back gesture so bezel swipes close forms directly.
 const FORM_CLOSE_SEL='[data-act="cancel"],[data-act="cry-close"],[data-act="report-close"],[data-act="extras-plan-close"]';
-let formDrag=null,formSwiped=false;
-function resetFormDrag(d){
-  if(!d?.node?.isConnected)return;
-  const transform=getComputedStyle(d.node).transform;d.node.style.transform='';
-  if(factMotion.matches||transform==='none'){d.node.classList.remove('form-dragging');return;}
-  const animation=d.node.animate([{transform},{transform:'translateX(0)'}],{duration:160,easing:EASE_OUT});
-  animation.onfinish=animation.oncancel=()=>d.node.classList.remove('form-dragging');
+const standalonePwa=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+let formDrag=null,formSwiped=false,formSpring=null;
+function applyFormPos(node,pos){
+  if(!node?.isConnected)return;
+  node.style.transform=pos?`translateX(${pos}px)`:'';
+  const w=node.offsetWidth||390,p=Math.max(0,Math.min(1,pos/w));
+  const main=$('#stage .main'),scrim=$('#stage .form-scrim');
+  if(main)main.style.transform=!factMotion.matches&&pos>0?`translateX(${(-24*(1-p)).toFixed(2)}px)`:'';
+  if(scrim)scrim.style.opacity=pos>0?(0.18*(1-p)).toFixed(3):'';
+}
+function clearFormVisuals(node){
+  if(node){node.classList.remove('form-dragging');node.style.transform='';}
+  const main=$('#stage .main'),scrim=$('#stage .form-scrim');
+  if(main)main.style.transform='';
+  if(scrim)scrim.style.opacity='';
+}
+function resetFormDrag(d,vx=0){
+  formSpring?.cancel();formSpring=null;formDismissing=false;
+  if(!d?.node?.isConnected){clearFormVisuals(null);flushDragRender();return;}
+  const transform=getComputedStyle(d.node).transform,from=transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
+  if(factMotion.matches||document.hidden||Math.abs(from)<0.5){clearFormVisuals(d.node);flushDragRender();return;}
+  formSpring=runSpring({
+    from,to:0,velocity:vx,response:0.20,damping:0.9,
+    onUpdate:x=>applyFormPos(d.node,x),
+    onComplete:()=>{formSpring=null;clearFormVisuals(d.node);flushDragRender();},
+  });
 }
 document.addEventListener('pointerdown',ev=>{
   if(!ev.isPrimary)return;
   formSwiped=false;
-  if(formDrag||ev.clientX<28)return;
+  if(formDrag||(!standalonePwa()&&ev.clientX<28))return;
   const node=ev.target.closest?.('.formscreen'),closeBtn=node?.querySelector(FORM_CLOSE_SEL);
   if((ev.pointerType==='mouse'&&ev.button!==0)||!closeBtn||closeBtn.disabled||S.confirmStop||S.confirmDelete||ev.target.closest('input,textarea,select,button,a,summary,[contenteditable]'))return;
+  const sx=ev.target.closest?.('.rp-table-wrap,.chart-table-scroll');
+  if(sx&&sx.scrollLeft>0)return;
+  formSpring?.cancel();formSpring=null;formDismissing=false;
   const transform=getComputedStyle(node).transform,base=transform==='none'?0:new DOMMatrixReadOnly(transform).m41;
-  node.getAnimations().forEach(a=>a.cancel());node.style.transform=base?`translateX(${base}px)`:'';
-  formDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,t0:performance.now(),base,node,closeAct:closeBtn.dataset.act,sheet:S.sheet,on:false};
+  node.getAnimations().forEach(a=>a.cancel());
+  const mid=base>0.5;
+  if(mid){node.classList.add('form-dragging');applyFormPos(node,base);}
+  formDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,t0:performance.now(),base,pos:base,node,closeAct:closeBtn.dataset.act,sheet:S.sheet,on:mid,samples:[]};
 });
 document.addEventListener('pointermove',ev=>{
   const d=formDrag;if(!d||ev.pointerId!==d.id)return;
-  if(!d.node.isConnected||d.sheet!==S.sheet){formDrag=null;return;}
+  if(!d.node.isConnected||d.sheet!==S.sheet){formDrag=null;clearFormVisuals(d.node);flushDragRender();return;}
   const dx=ev.clientX-d.x,dy=ev.clientY-d.y;
   if(!d.on){
     if(Math.abs(dy)>Math.max(10,Math.abs(dx))||dx<-10){formDrag=null;resetFormDrag(d);return;}
     if(dx<=10||Math.abs(dx)<=Math.abs(dy))return;
     d.on=true;d.node.classList.add('form-dragging');try{d.node.setPointerCapture(ev.pointerId);}catch{}
   }
-  d.node.style.transform=`translateX(${Math.max(0,d.base+dx)}px)`;
+  const raw=d.base+dx,pos=raw<0?rubberband(raw,80):raw;
+  d.pos=pos;
+  pushSample(d,ev.clientX,ev.clientY);
+  applyFormPos(d.node,pos);
 });
 function endFormDrag(ev,cancelled){
   const d=formDrag;if(!d||(ev&&ev.pointerId!==d.id))return;formDrag=null;
-  if(!d.node.isConnected||d.sheet!==S.sheet)return;
+  try{if(d.node.hasPointerCapture?.(d.id))d.node.releasePointerCapture(d.id);}catch{}
+  if(!d.node.isConnected||d.sheet!==S.sheet){clearFormVisuals(null);flushDragRender();return;}
   if(d.on)formSwiped=true;
   const closeBtn=d.node.querySelector(FORM_CLOSE_SEL);
-  const dx=ev?ev.clientX-d.x:0,dy=ev?ev.clientY-d.y:0,dt=performance.now()-d.t0;
-  const committed=d.on&&!cancelled&&!closeBtn?.disabled&&((swipeDirection(dx,dy)===-1)||(swipeVelocityDir(dx,dy,dt)===-1));
+  const {vx}=trailingVelocity(d),w=d.node.offsetWidth||390,pos=d.pos??d.base;
+  const proj=pos+project(vx,0.992),thresh=Math.min(110,w*0.3);
+  const committed=d.on&&!cancelled&&!closeBtn?.disabled&&pos>24&&(proj>thresh||vx>450);
   if(committed){
     const dirty=d.closeAct==='cancel'&&hasDraft(S.sheet);
     if(!dirty&&!factMotion.matches&&!document.hidden){
-      const current=getComputedStyle(d.node).transform;
-      const anim=d.node.animate([{transform:current==='none'?'translateX(0)':current},{transform:'translateX(100%)'}],{duration:160,easing:EASE_OUT,fill:'forwards'});
-      anim.onfinish=()=>{d.node.classList.remove('form-dragging');act(d.closeAct);};
-      anim.oncancel=()=>resetFormDrag(d);
+      formDismissing=true;
+      formSpring=runSpring({
+        from:pos,to:w,velocity:Math.max(vx,600),response:0.15,damping:1.0,tol:Math.max(1.5,w*0.005),
+        onUpdate:x=>applyFormPos(d.node,x),
+        onComplete:()=>{formSpring=null;formDismissing=false;clearFormVisuals(d.node);act(d.closeAct);flushDragRender();},
+      });
       return;
     }
-    act(d.closeAct);if(!d.node.isConnected)return;
+    clearFormVisuals(d.node);act(d.closeAct);flushDragRender();if(!d.node.isConnected)return;
   }
-  resetFormDrag(d);
+  resetFormDrag(d,vx);
 }
 document.addEventListener('pointerup',ev=>endFormDrag(ev,false));
 document.addEventListener('pointercancel',ev=>endFormDrag(ev,true));
@@ -3272,6 +3616,50 @@ document.addEventListener('lostpointercapture',ev=>{if(formDrag?.on&&ev.target==
 window.addEventListener('blur',()=>endFormDrag(null,true));
 document.addEventListener('click',ev=>{if(formSwiped){formSwiped=false;ev.preventDefault();ev.stopImmediatePropagation();}},true);
 document.addEventListener('keydown',()=>{formSwiped=false;},true);
+// Swipe down on a toast to dismiss it early; tapping Undo still works normally.
+let toastSwiped=false;
+document.addEventListener('pointerdown',ev=>{
+  if(!ev.isPrimary||toastDrag)return;
+  toastSwiped=false;
+  const el=ev.target.closest?.('#stage .toast');
+  if(!el||(ev.pointerType==='mouse'&&ev.button!==0))return;
+  toastDrag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,el,on:false,dy:0,samples:[]};
+});
+document.addEventListener('pointermove',ev=>{
+  const d=toastDrag;if(!d||ev.pointerId!==d.id||!d.el.isConnected)return;
+  const dx=ev.clientX-d.x,dy=ev.clientY-d.y;
+  if(!d.on){
+    if(Math.abs(dx)>Math.max(8,Math.abs(dy))){toastDrag=null;return;}
+    if(Math.abs(dy)<8||Math.abs(dy)<Math.abs(dx))return;
+    d.on=true;try{d.el.setPointerCapture(ev.pointerId);}catch{}
+  }
+  const y=dy<0?rubberband(dy,48):dy;
+  d.dy=y;pushSample(d,ev.clientX,ev.clientY);
+  if(factMotion.matches)return;
+  d.el.style.transform=`translateX(-50%) translateY(${y}px)`;
+  d.el.style.opacity=String(Math.max(0,Math.min(1,1-Math.max(0,y)/72)));
+});
+function endToastDrag(ev,cancelled){
+  const d=toastDrag;if(!d||(ev&&ev.pointerId!==d.id))return;
+  toastDrag=null;
+  try{if(d.el.hasPointerCapture?.(d.id))d.el.releasePointerCapture(d.id);}catch{}
+  if(!d.on||!d.el.isConnected){flushDragRender();return;}
+  toastSwiped=true;
+  const {vy}=trailingVelocity(d);
+  if(!cancelled&&d.dy>12&&(d.dy+project(vy,0.99))>32){
+    if(S.toast?.swipeUndo)commitSwipeDelete();
+    else{clearTimeout(toastTimer);S.toast=null;}
+    pendingDragRender=false;render();return;
+  }
+  const curT=getComputedStyle(d.el).transform,curO=getComputedStyle(d.el).opacity;
+  d.el.style.transform='';d.el.style.opacity='';
+  if(!factMotion.matches&&curT!=='none')d.el.animate([{transform:curT,opacity:+curO},{transform:'translateX(-50%) translateY(0)',opacity:1}],{duration:140,easing:EASE_OUT});
+  flushDragRender();
+}
+document.addEventListener('pointerup',ev=>endToastDrag(ev,false));
+document.addEventListener('pointercancel',ev=>endToastDrag(ev,true));
+window.addEventListener('blur',()=>endToastDrag(null,true));
+document.addEventListener('click',ev=>{if(toastSwiped){toastSwiped=false;ev.preventDefault();ev.stopImmediatePropagation();}},true);
 let lastSheetKind = null, lastConfirm = false, keyboardInput = false;
 document.addEventListener('keydown',()=>{keyboardInput=true;},true);
 document.addEventListener('pointerdown',()=>{keyboardInput=false;},true);
@@ -3316,8 +3704,10 @@ function sheetScrollKey(sb) {
 function keepOpenPickers(open){for(const old of open){const next=[...document.querySelectorAll('#stage input[type=file]')].find(el=>el.id===old.id&&el.dataset.fid===old.dataset.fid);if(next)next.replaceWith(old);}}
 document.addEventListener('click',ev=>{if(ev.target?.type==='file')ev.target._picking=true;},true);
 document.addEventListener('cancel',ev=>{if(ev.target?.type==='file')S.overlayClosedAt=performance.now();},true);
+let lastStatusMsg='',lastChatGen=0,lastChatCount=0,lastChatAnswered=0,lastNightOpen=false;
 function syncBarScroll(sc){const bar=$('.main>.bar');if(bar)bar.classList.toggle('is-scrolled',!!sc&&sc.scrollTop>4);}
-document.addEventListener('scroll',ev=>{if(ev.target?.matches?.('[data-scroll]'))syncBarScroll(ev.target);},true);
+function syncFormScroll(sb){const head=sb?.closest?.('.formscreen')?.querySelector('.form-head');if(head)head.classList.toggle('is-scrolled',sb.scrollTop>4);}
+document.addEventListener('scroll',ev=>{const t=ev.target;if(t?.matches?.('[data-scroll]'))syncBarScroll(t);else if(t?.matches?.('.formscreen,.formscreen.with-save>.wrap'))syncFormScroll(t);},true);
 function render() {
   syncDayAxis();
   LittleDaysCryUI.checkOwner();  // each sign-in, switch and sign-out stops the last adult's cry queues and recordings
@@ -3325,22 +3715,35 @@ function render() {
   LittleDaysExtrasUI.checkOwner();
   queueMicrotask(syncFactCarousel);
   if(chartDrag){S.chartDirty=true;return;}
+  if(S.auth!=='ready')rowDrag=null;
+  if(holdingRender()){pendingDragRender=true;return;}
+  pendingDragRender=false;
   if(factSwipe&&S.auth==='ready'&&S.tab==='home'){factRedraw='full';return;}
   factRedraw=false;
   if(S.tab==='home')S.homeRenderedMinute=`${todayISO()}:${nowM()}`;
   const hadApp=!!$('#stage .main'), previousOverlayEls=[...document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')];
   const previousEntrances=new Set(previousOverlayEls.map(el=>el.getAttribute('key')));
   const appEl=$('#stage .app'), hadTabbar=!!appEl?.querySelector('.tabbar')&&!appEl?.classList.contains('form-open'), hadFormFoot=!!appEl?.classList.contains('form-open')&&!!appEl?.querySelector('.formscreen.with-save > .sh-foot');
+  const hadComposer=!!appEl?.querySelector('.chat-composer')&&!appEl?.classList.contains('form-open'), hadTimelapse=!!appEl?.classList.contains('form-open')&&!!appEl?.querySelector('.tl-player');
   const exitSnapshots=hadApp&&!keyboardInput&&!factMotion.matches&&!document.hidden?previousOverlayEls.map(el=>{
     const toast=el.matches('.toast'),wrapper=toast?el:el.parentElement;
-    return {key:el.getAttribute('key'),toast,clone:wrapper.cloneNode(true),hadTabbar,hadFormFoot};
+    return {key:el.getAttribute('key'),slot:toast?'toast':'sheet',toast,clone:wrapper.cloneNode(true),hadTabbar,hadFormFoot,hadComposer,hadTimelapse};
   }):[];
   LittleDaysBunny.release();
   syncTheme();
   const key = keyOf(document.activeElement), typed = typedField(document.activeElement);
   const sc = $('[data-scroll]'), st = sc ? sc.scrollTop : 0, sb = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'), sbt = sb ? sb.scrollTop : 0, sbKey = sheetScrollKey(sb);
   const tableScroll=[...document.querySelectorAll('[data-chart-numbers]')].map(el=>({kind:el.dataset.chartNumbers,open:el.open,left:el.querySelector('.chart-table-scroll').scrollLeft}));
-  const status=$('#shell-status');if(status){status.innerHTML=S.sheet||S.auth==='login'||S.auth==='error'?'':messageHTML();status.className=status.innerHTML?'shell-status':'';}
+  const status=$('#shell-status');
+  if(status){
+    const nextStatus=S.sheet||S.auth==='login'||S.auth==='error'?'':messageHTML();
+    status.innerHTML=nextStatus;status.className=nextStatus?'shell-status':'';
+    if(nextStatus&&nextStatus!==lastStatusMsg&&hadApp&&!keyboardInput&&!factMotion.matches&&!document.hidden){
+      const msgEl=status.querySelector('.status-message');
+      if(msgEl)msgEl.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:140,easing:EASE_OUT}).id='ui-enter';
+    }
+    lastStatusMsg=nextStatus;
+  }
   if(S.auth==='loading'){ document.documentElement.lang=S.lang; $('#stage').innerHTML=`<div class="shell-card loading" role="status">${t('loading')}</div>`; return; }
   if(S.auth==='error'){ document.documentElement.lang=S.lang; $('#stage').innerHTML=`<div class="shell-card"><h1>${t('connectionError')}</h1><p class="shell-error" role="alert">${ic('warn')}${esc(S.message||t('tryAgain'))}</p><button class="btn solid" type="button" data-shell="retry">${t('retry')}</button></div>`; return; }
   if(S.auth==='login'){ document.documentElement.lang=S.lang; $('#stage').innerHTML=loginHTML(); return; }
@@ -3352,11 +3755,12 @@ function render() {
   syncBarScroll(sc2);
   LittleDaysBunny.scan();
   const sb2 = $('.sh-body,.formscreen.with-save>.wrap,.formscreen:not(.with-save)'); if (sb2 && sbKey && sbKey === sheetScrollKey(sb2)) sb2.scrollTop = sbt;
+  if(sb2)syncFormScroll(sb2);
   if(S.busy||S.pendingSheetOperation){document.querySelectorAll('[data-sheet] input,[data-sheet] select,[data-sheet] textarea,[data-sheet] button').forEach(el=>{if(!S.busy&&!hasUnresolvedSheet(S.sheet)&&el.matches('[data-act="delete-entry"]')||el.closest('.settings-card')||el.matches('[data-act="retry-write"]')||el.matches('.portrait-file')&&portraitOpen()&&!S.pendingSheetOperation)return;const retrying=S.retrySame&&(S.retrySame===S.sheet||S.sheet?.kind==='discard'&&S.sheet.draft===S.retrySame),retrySave=retrying&&el.matches('[data-act="save"]'),discardControl=retrying&&['cancel','keep','discard'].includes(el.dataset.act);if(!retrySave&&!discardControl&&!el.matches('[data-act="undo"]'))el.disabled=true;});}
   const kind = S.sheet ? S.sheet.kind : null, hasConfirm = !!(S.confirmStop || S.confirmDelete);
   if (hasConfirm && !lastConfirm) { const c = $('.overlay .confirm .back') || $('.overlay .confirm button:not([disabled])'); if (c) c.focus({preventScroll: true}); }
   else if (kind && kind !== lastSheetKind) { const c = $('[data-sheet] [data-act="cancel"]') || $('[data-sheet] button:not([disabled])'); if (c) c.focus({preventScroll: true}); }   // a new sheet starts on Cancel; a confirm with no Cancel starts on its first button
-  else if (!kind && lastSheetKind && S.opener) { const o = byKey(S.opener); S.opener = null; if (o) o.focus({preventScroll: true}); }  // closing returns to the button that opened it
+  else if (!kind && lastSheetKind && S.opener) { const o = byKey(S.opener) || $('[data-scroll] .rowlink, .tab-btn.is-active'); S.opener = null; if (o) o.focus({preventScroll: true}); }  // closing returns to the button that opened it (or nearest fallback if deleted)
   else if (lastConfirm && !hasConfirm && returnToStopButton()) { /* the Stop/Delete confirm closed: focus is back on the opener */ }
   else refocus(key, key==='fid|ai-question'&&typed?.value!==S.chat.draft?null:typed);
   if(S.tab==='chat')fitChatField();
@@ -3365,12 +3769,19 @@ function render() {
   startWaitingPortrait();  // every request ends with a render, so a waiting portrait pick starts as soon as nothing else runs
   // Faster exits (WC-79: 120 ms toast, 140 ms sheet/confirm) play inside inert #exit-layer with stripped selectors so DOM state updates immediately.
   const exitLayer=$('#exit-layer');
+  const liveOverlays=[...document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')];
+  const currentKeys=new Set(liveOverlays.map(el=>el.getAttribute('key')));
+  const enteringSlots=new Set(liveOverlays.filter(el=>!previousEntrances.has(el.getAttribute('key'))).map(el=>el.matches('.toast')?'toast':'sheet'));
+  const hasLiveScrim=!!$('#stage .scrim-bg');
   if(exitLayer){
-    exitLayer.replaceChildren();
-    const currentKeys=new Set([...document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')].map(el=>el.getAttribute('key')));
+    for(const child of [...exitLayer.children]){
+      if(currentKeys.has(child.dataset.exitKey)||enteringSlots.has(child.dataset.exitSlot))child.remove();
+    }
     for(const snap of exitSnapshots){
       if(currentKeys.has(snap.key))continue;
       const root=snap.clone;
+      root.dataset.exitKey=snap.key||'';
+      root.dataset.exitSlot=snap.slot;
       root.querySelectorAll('[id]').forEach(n=>n.removeAttribute('id'));
       root.querySelectorAll('[data-sheet],[data-cry-sheet],[data-act],[role],[aria-modal]').forEach(n=>{n.removeAttribute('data-sheet');n.removeAttribute('data-cry-sheet');n.removeAttribute('data-act');n.removeAttribute('role');n.removeAttribute('aria-modal');});
       for(const n of [root,...root.querySelectorAll('*')]){
@@ -3378,8 +3789,9 @@ function render() {
         if(n.classList.contains('overlay')){n.classList.replace('overlay','exit-overlay');}
         if(n.classList.contains('bsheet')){n.classList.replace('bsheet','exit-sheet');}
         if(n.classList.contains('confirm')){n.classList.replace('confirm','exit-confirm');}
-        if(n.classList.contains('toast')){n.classList.replace('toast','exit-toast');if(snap.hadTabbar)n.classList.add('over-tabbar');else if(snap.hadFormFoot)n.classList.add('over-foot');}
+        if(n.classList.contains('toast')){n.classList.replace('toast','exit-toast');if(snap.hadComposer)n.classList.add('over-composer');else if(snap.hadTimelapse)n.classList.add('over-tl');else if(snap.hadTabbar)n.classList.add('over-tabbar');else if(snap.hadFormFoot)n.classList.add('over-foot');}
       }
+      if(!snap.toast&&hasLiveScrim)root.querySelector('.scrim-bg')?.remove();
       exitLayer.append(root);
       const timing={duration:snap.toast?120:140,easing:EASE_OUT,fill:'forwards'};
       if(snap.toast){
@@ -3387,15 +3799,16 @@ function render() {
         anim.id='ui-exit';anim.onfinish=anim.oncancel=()=>root.remove();
       }else{
         const panel=root.querySelector('.exit-sheet,.exit-confirm'),scrim=root.querySelector('.scrim-bg');
-        const anim=panel?.animate([{transform:'translateY(0)'},{transform:'translateY(8px)'}],timing);
+        const anim=panel?.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(8px)'}],timing);
         if(anim){anim.id='ui-exit';anim.onfinish=anim.oncancel=()=>root.remove();}else root.remove();
         if(scrim)scrim.animate([{opacity:1},{opacity:0}],timing).id='ui-exit-scrim';
       }
     }
   }
   // A redraw of the same notice or question settles immediately; only a new one enters.
-  if(hadApp&&!keyboardInput&&!factMotion.matches&&!document.hidden){
-    for(const el of document.querySelectorAll('#stage .bsheet,#stage .overlay .confirm,#stage .toast')){
+  const canAnimate=hadApp&&!keyboardInput&&!factMotion.matches&&!document.hidden;
+  if(canAnimate){
+    for(const el of liveOverlays){
       if(previousEntrances.has(el.getAttribute('key')))continue;
       // Sheets sit on the bottom edge: they rise 8 px with no scale (a scale lifts the edge off the screen), and the independent scrim fades in with them.
       const toast=el.matches('.toast'),base=toast?'translateX(-50%) ':'',timing={duration:toast?140:180,easing:EASE_OUT};
@@ -3404,6 +3817,16 @@ function render() {
       if(!toast){const scrim=el.parentElement?.querySelector('.scrim-bg');if(scrim)scrim.animate([{opacity:0},{opacity:1}],timing).id='ui-scrim';}
     }
   }
+  // Subtle entrance for new Ask AI messages/answers and Settings dim-schedule disclosure.
+  const chatGen=S.chat.generation,chatCount=S.chat.messages.length,chatAnswered=S.chat.messages.filter(m=>m.answer!==null).length;
+  if(canAnimate&&S.tab==='chat'&&chatGen===lastChatGen){
+    if(chatCount>lastChatCount)$('.chat-thread .chat-turn:last-child')?.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:EASE_OUT});
+    else if(chatAnswered>lastChatAnswered)$('.chat-thread .chat-turn:last-child .chat-answer')?.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:EASE_OUT});
+  }
+  lastChatGen=chatGen;lastChatCount=chatCount;lastChatAnswered=chatAnswered;
+  const nightOpen=S.sheet?.kind==='settings'&&!!S.sheet.nightOpen;
+  if(canAnimate&&nightOpen&&!lastNightOpen)$('[data-night]')?.animate([{opacity:0,transform:'translateY(-6px)'},{opacity:1,transform:'translateY(0)'}],{duration:160,easing:EASE_OUT});
+  lastNightOpen=nightOpen;
 }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]'); if (!b) return;
@@ -3437,7 +3860,7 @@ const SAVE_VALIDATORS={
   quick:s=>s.what==='solids'?!!s.food?.trim()&&(!s.amount||validNumber(s.amount))&&pointTimeOk(s):s.what==='tummy'||s.what==='bath'?s.completed?validPointTime(s,'manualDate','hour','minute','period'):validDurationRange(s,'manualDate','hour','minute','period','duration'):!!s.moment?.trim()&&pointTimeOk(s),
   handoff:s=>!!s.text?.trim(),
   reminder:s=>s.recipient===personName(S.me)&&validEventDateTime(s),
-  edit:s=>validEdit(findEntry(s.id),s)
+  edit:s=>!s.stale&&validEdit(editedEntry(s),s)
 };
 function hasUnresolvedSheet(sheet){return Object.values(S.pendingOps||{}).some(op=>op.context?.sheet===sheet);}
 function updateSaveState(s){const yes=(SAVE_VALIDATORS[s.kind]?.(s)??true)&&!S.busy&&!S.photoBusy&&(!S.pendingSheetOperation||S.retrySame===s)&&(!hasUnresolvedSheet(s)||S.retrySame===s),b=$('.sh-foot [data-act="save"]');if(b){const on=yes||b.hasAttribute('data-always');b.disabled=!on;if(on)b.removeAttribute('aria-disabled');else b.setAttribute('aria-disabled','true');}const h=$('[data-save-hint]');if(h&&(b||s.kind==='diaper')&&!b?.hasAttribute('data-always')){const msg=saveHint(s);h.hidden=!msg;h.textContent=msg;}const err=$('[data-range-err]');if(err)err.hidden=!rangeLate(s);const correctionError=document.querySelector('[data-correction-error]');if(correctionError){correctionError.hidden=validCorrection(s);correctionError.textContent=correctionHint(s);}document.querySelectorAll('[data-sheet] .sleep-start').forEach(button=>{button.disabled=!yes;});if(S.run?.side==='bottle')document.querySelectorAll('[data-sheet] [data-act="switch"],[data-sheet] [data-act="stop"]').forEach(button=>{button.disabled=!bottleAmountOk(s)||S.busy||!!S.pendingSheetOperation||hasUnresolvedSheet(s);});const eh=$('[data-early-hint]');if(eh){const msg=earlyHint(s);eh.hidden=!msg;eh.textContent=msg;}}
@@ -3457,7 +3880,8 @@ function updateInput(id,value){if(id==='valueCol'){const w=$('[data-col-warn]');
   // Saving a timer's start does not save the form's note or pump amounts.
   if(/^early(Clock|Period)$/.test(id)&&['feed','sleep','pump'].includes(S.sheet.early))S.sheet.startDirty=true;else S.sheet.dirty=true;updateSaveState(S.sheet);}
 // The question field tracks `input` only: a `change` fires when a redraw removes the focused field and would put a sent question back.
-function handleInput(ev){const id=ev.target.dataset?.fid;if(!id||ev.target.type==='file')return;const value=ev.target.value;if(id==='ai-question'){if(ev.type==='change')return;S.chat.draft=value;const send=$('[data-ai-send]');if(send){send.hidden=!value.trim();send.disabled=!S.chat.available||S.chat.loading||!value.trim();}fitChatField();return;}if(id==='search'||id==='filter'){if(id==='search')S.search=value;else S.filter=value;const start=id==='search'?ev.target.selectionStart:null,end=id==='search'?ev.target.selectionEnd:null;requestAnimationFrame(()=>{render();if(id==='search'){const input=$('[data-fid=search]');input?.focus({preventScroll:true});if(input&&start!==null)input.setSelectionRange(start,end);}});return;}if(S.sheet)updateInput(id,value);}
+let searchRaf=0;
+function handleInput(ev){const id=ev.target.dataset?.fid;if(!id||ev.target.type==='file')return;const value=ev.target.value;if(id==='ai-question'){if(ev.type==='change')return;S.chat.draft=value;const send=$('[data-ai-send]');if(send){send.hidden=!value.trim();send.disabled=!S.chat.available||S.chat.loading||!value.trim();}fitChatField();return;}if(id==='search'||id==='filter'){if(id==='search')S.search=value;else S.filter=value;if(searchRaf)return;searchRaf=requestAnimationFrame(()=>{searchRaf=0;if(id==='search'&&patchTlSearch())return;const inp=$('[data-fid=search]'),start=inp?.selectionStart??null,end=inp?.selectionEnd??null;render();if(id==='search'){const next=$('[data-fid=search]');next?.focus({preventScroll:true});if(next&&start!==null)next.setSelectionRange(start,end);}});return;}if(S.sheet)updateInput(id,value);}
 document.addEventListener('toggle',ev=>{
   if(!ev.target.isConnected)return;
   if(ev.target.matches('details[data-feed-adjust]')&&S.sheet?.kind==='feed')S.sheet.feedAdjustOpen=ev.target.open;
@@ -3477,7 +3901,7 @@ document.addEventListener('keydown', ev => {
   if(S.confirmStop){if(ev.key==='Escape'){ev.preventDefault();act('stop-keep');}else if(ev.key==='Tab')trapTab(ev,'.overlay .confirm button:not([disabled])');return;}
   if(S.confirmDelete){if(ev.key==='Escape'){ev.preventDefault();act('delete-confirm-keep');}else if(ev.key==='Tab')trapTab(ev,'.overlay .confirm button:not([disabled])');return;}
   if (!S.sheet) return;
-  if (ev.key === 'Escape') { act('cancel'); return; }
+  if (ev.key === 'Escape') { ev.preventDefault(); act('cancel'); return; }
   if (ev.key !== 'Tab') return;  // keep Tab inside the open sheet
   trapTab(ev,'[data-sheet] button:not([disabled]), [data-sheet] input:not([disabled]), [data-sheet] select:not([disabled]), [data-sheet] textarea:not([disabled]), [data-sheet] summary, [data-sheet] a[href]');
 });
@@ -3485,14 +3909,16 @@ document.addEventListener('keydown', ev => {
 document.addEventListener('error',ev=>{
   const img=ev.target;if(!img||img.tagName!=='IMG')return;
   if(img.matches('.home-portrait,.mini-portrait')){
-    const cls=img.classList.contains('mini-portrait')?'settings-bunny':'';
-    img.insertAdjacentHTML('afterend',LittleDaysBunny.svg(cls));img.remove();LittleDaysBunny.scan();
+    const isMini=img.classList.contains('mini-portrait');
+    const svg=LittleDaysBunny.svg(isMini?'settings-bunny':'');
+    img.insertAdjacentHTML('afterend',isMini?svg.replace(' data-idle',''):svg);img.remove();LittleDaysBunny.scan();
   }else if(img.matches('.pbig img,.pth img')){
     img.closest('.pbig,.pth')?.classList.add('is-broken');
   }
 },true);
 window.addEventListener('beforeunload',ev=>{if((S.sheet&&hasDraft(S.sheet))||Object.values(S.drafts).some(Boolean)){ev.preventDefault();ev.returnValue='';}});
-window.addEventListener('resize',drawCharts);
+let chartResizeRaf=0;
+window.addEventListener('resize',()=>{if(chartResizeRaf)return;chartResizeRaf=requestAnimationFrame(()=>{chartResizeRaf=0;drawCharts();});});
 let refreshingDay=false;
 // One poll at a time, and none while the tab is hidden or a save is running. The 15 s timer and the tab coming back to the front both use this.
 function pollFamily(){
@@ -3502,13 +3928,13 @@ function pollFamily(){
 function tick() {  // reload shared family state while preserving the open form and filters.
   if(S.auth!=='ready'||document.hidden)return;
   refreshHomeEvidence();LittleDaysCryUI.tick();
-  if(pollFamily())return;
+  if(refreshingDay||pollFamily())return;
   if (!S.sheet && !S.toast && !chartDrag) render();
 }
 setInterval(tick, 15000);
 setInterval(()=>{if(themeMode()==='auto')syncTheme();},30000);
 document.addEventListener('visibilitychange',()=>{document.documentElement.toggleAttribute('data-page-hidden',document.hidden);LittleDaysBunny.sync();if(document.visibilityState==='visible'){syncTheme();refreshHomeEvidence();void pollFamily();}});
-function updateCountdowns(){if(document.hidden)return;document.querySelectorAll('[data-countdown]').forEach(e=>{const left=Math.max(0,Math.ceil((+e.dataset.countdown-Date.now())/1000));e.textContent=`${left} s`;if(!left&&e.dataset.kind==='undo')render();});}
+function updateCountdowns(){if(document.hidden||!S.toast)return;document.querySelectorAll('[data-countdown]').forEach(e=>{const left=Math.max(0,Math.ceil((+e.dataset.countdown-Date.now())/1000)),txt=`${left} s`;if(e.textContent!==txt)e.textContent=txt;if(!left&&e.dataset.kind==='undo')render();});}
 // With a timer running, the day totals count up when the minute changes. Only their text changes, so a field being typed in keeps its focus.
 let totalsMinute=null;
 function updateDayTotals(){
@@ -3518,7 +3944,7 @@ function updateDayTotals(){
   if(!S.run&&!S.sleepRun)return;
   updateTimelineTotals();
 }
-function updateTimerDisplays(){if(document.hidden)return;syncDayAxis();updateDayTotals();document.querySelectorAll('[data-live="run"]').forEach(e=>{if(S.run)e.textContent=mmss(timerElapsed(S.run));});document.querySelectorAll('[data-live="runclock"]').forEach(e=>{if(S.run)e.textContent=runClock(timerElapsed(S.run));});document.querySelectorAll('[data-live="sleep"]').forEach(e=>{if(S.sleepRun)e.textContent=mmss(timerElapsed(S.sleepRun));});document.querySelectorAll('[data-live="pump"]').forEach(e=>{if(S.pumpRun)e.textContent=mmss(timerElapsed(S.pumpRun));});}
+function updateTimerDisplays(){if(document.hidden)return;syncDayAxis();updateDayTotals();if(!S.run&&!S.sleepRun&&!S.pumpRun)return;if(S.run){const tRun=mmss(timerElapsed(S.run)),tClk=runClock(timerElapsed(S.run));document.querySelectorAll('[data-live="run"]').forEach(e=>{if(e.textContent!==tRun)e.textContent=tRun;});document.querySelectorAll('[data-live="runclock"]').forEach(e=>{if(e.textContent!==tClk)e.textContent=tClk;});}if(S.sleepRun){const tSlp=mmss(timerElapsed(S.sleepRun));document.querySelectorAll('[data-live="sleep"]').forEach(e=>{if(e.textContent!==tSlp)e.textContent=tSlp;});}if(S.pumpRun){const tPmp=mmss(timerElapsed(S.pumpRun));document.querySelectorAll('[data-live="pump"]').forEach(e=>{if(e.textContent!==tPmp)e.textContent=tPmp;});}}
 setInterval(updateTimerDisplays,1000);
 setInterval(updateCountdowns,250);
 syncTheme(); boot();

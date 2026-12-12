@@ -3,7 +3,8 @@ import { HttpError } from './http.ts';
 import { eventTimestamp, instant, localMidnight, mapBabyBuddyRecord, mapEvent, localDate, relativeMinutes, type MappedEvent, type MappedWrite } from './mapping.ts';
 import type { SessionService } from './session.ts';
 import { findConflicts, overlapError } from './sleep-overlap.ts';
-import type { Operation, Store } from './store.ts';
+import { hashSecret, type Operation, type Store } from './store.ts';
+import {entryVersion, requireEntryVersion, requireSettledEntry, withEntryLock} from './entry-version.ts';
 
 type Session = { sessionId: string; csrfToken: string; adult: string };
 type Sessions = Pick<SessionService, 'request'> & Partial<Pick<SessionService, 'people'>>;
@@ -13,6 +14,7 @@ type Payload = { operationId: string; event?: Record<string, unknown> };
 type ChildConfig = { id: number; slug: string; dueDate: string | null };
 const PERIOD_RESOURCES = new Set(['feedings', 'pumping', 'sleep', 'tummy-times']);
 const POINT_RESOURCES = new Set(['changes', 'medication', 'notes', 'temperature']);
+const MEASUREMENTS = ['weight', 'height', 'head-circumference'];
 const ALL_RESOURCES = ['feedings', 'pumping', 'changes', 'sleep', 'medication', 'notes', 'temperature', 'weight', 'height', 'head-circumference', 'tummy-times'];
 const MODELS: Record<string, string> = { children: 'child', timers: 'timer', feedings: 'feeding', pumping: 'pumping', changes: 'diaperchange', sleep: 'sleep', medication: 'medication', notes: 'note', temperature: 'temperature', weight: 'weight', height: 'height', 'head-circumference': 'headcircumference', 'tummy-times': 'tummytime' };
 const PAGE_SIZE = 100;
@@ -23,11 +25,11 @@ const NO_START = '0001-01-01';
 const WINDOW_MS = 60_000;
 const EDITABLE_RESOURCES = new Set(ALL_RESOURCES);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function childConfig(store: Store): ChildConfig | null {
+export function childConfig(store: Store): ChildConfig | null {
   const value = store.getSetting('app', 'child');
   if (!isRecord(value)) return null;
   if (!Number.isSafeInteger(value.id) || Number(value.id) < 1 || typeof value.slug !== 'string' || !/^[\p{L}\p{N}_-]{1,100}$/u.test(value.slug) || (value.dueDate != null && !isDate(value.dueDate))) {
@@ -36,7 +38,7 @@ function childConfig(store: Store): ChildConfig | null {
   return { id: Number(value.id), slug: value.slug, dueDate: typeof value.dueDate === 'string' ? value.dueDate : null };
 }
 
-function requireOperationId(value: unknown): string {
+export function requireOperationId(value: unknown): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new HttpError(400, 'Use a valid save ID.');
   return value;
 }
@@ -80,7 +82,7 @@ function keepOverlapLocal(store: Store, operationId: string, by: string, write: 
   } catch { return { status: 'pending', pendingOperation: operationId }; }
 }
 
-function operationResult(operation: Operation): Record<string, unknown> {
+export function operationResult(operation: Operation): Record<string, unknown> {
   if (operation.state === 'saved') return { status: 'saved', id: operation.babyBuddyIds[0] || operation.babyBuddyId || `app:${operation.id}` };
   if (operation.state === 'cancelled') return { status: 'cancelled', pendingOperation: operation.id };
   if (operation.state === 'failed') {
@@ -133,7 +135,7 @@ function rowId(row: unknown): string {
   return String(row.id);
 }
 
-function parseRecordId(value: string): { resource: string; id: string } {
+export function parseRecordId(value: string): { resource: string; id: string } {
   const match = /^([a-z-]+):([1-9]\d{0,19})$/.exec(value);
   if (!match || !EDITABLE_RESOURCES.has(match[1])) throw new HttpError(400, 'Enter a valid event ID.');
   return { resource: match[1], id: match[2] };
@@ -169,7 +171,7 @@ function daysBetween(from: string, to: string): number {
   return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
 }
 
-function permissionCode(resource: string, action: string): string {
+export function permissionCode(resource: string, action: string): string {
   const model = MODELS[resource];
   if (!model) throw new HttpError(400, 'This resource is not available.');
   return `core.${action}_${model}`;
@@ -196,7 +198,7 @@ export function requirePermission(store: Store, session: Session, resource: stri
   if (!hasPermission(store, session, resource, action)) throw new HttpError(403, `Your account cannot ${action} ${resource}.`);
 }
 
-function localResource(kind: string): string {
+export function localResource(kind: string): string {
   return kind === 'bath' || kind === 'tummy' ? 'tummy-times' : kind === 'appointment' ? 'notes' : 'feedings';
 }
 
@@ -214,6 +216,10 @@ function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
   if (isRecord(value)) return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stable(item)}`).join(',')}}`;
   return JSON.stringify(value) ?? 'null';
+}
+
+function sameEvent(body: Record<string, unknown>, event: Record<string, unknown>): boolean {
+  return typeof body.eventHash === 'string' ? hashSecret(stable(event)) === body.eventHash : stable(body.event) === stable(event);
 }
 
 function bodyFieldMatches(key: string, expected: unknown, actual: unknown): boolean {
@@ -455,6 +461,7 @@ async function recoverUpdateOperation(store: Store, sessions: Sessions, session:
   if (isRecord(write.metadata) && write.metadata.appType === 'visit') requirePermission(store, session, 'children', 'view');
   const existingMeta = store.getEventMetadata(parsed.resource, parsed.id);
   requireVisitChildPermission(store, session, existingMeta?.metadata);
+  if (Object.hasOwn(input, 'beforeMetadata') && stable(input.beforeMetadata) !== stable(existingMeta)) return markNeedsReview(store, operation);
   let row: unknown;
   try { row = await sessions.request(session.sessionId, { resource: parsed.resource, method: 'GET', id: parsed.id }); }
   catch { return operationResult(operation); }
@@ -502,6 +509,8 @@ async function recoverDeleteOperation(store: Store, sessions: Sessions, session:
     if (!isRecord(row) || !config || childIdOf(row) !== config.id) return markNeedsReview(store, operation);
     if (Number.isSafeInteger(row.id)) requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, String(row.id))?.metadata);
     const metadata = isRecord(operation.metadata) ? operation.metadata : {};
+    const input = isRecord(operation.requestBody) ? operation.requestBody : {};
+    if (typeof input.version === 'string' && input.version !== entryVersion(row, store.getEventMetadata(parsed.resource, parsed.id))) return markNeedsReview(store, operation);
     const retries = Number.isSafeInteger(metadata.retries) ? Number(metadata.retries) : 0;
     if (metadata.attempted === true && retries >= 1) return markNeedsReview(store, operation);
     writeMetadata(store, operation, { attempted: true, retries: metadata.attempted === true ? retries + 1 : retries });
@@ -590,7 +599,11 @@ async function listRows(sessions: Sessions, session: Session, resource: string, 
     const response = await sessions.request(session.sessionId, { resource, method: 'GET', query: queryFor(resource, childId, range, page * PAGE_SIZE, extra) });
     const batch = Array.isArray(response) ? response : isRecord(response) && Array.isArray(response.results) ? response.results : null;
     if (!batch) throw new HttpError(502, 'Baby Buddy returned an invalid record list.');
-    rows.push(...batch.filter(isRecord));
+    const valid = batch.filter(isRecord);
+    if (MEASUREMENTS.includes(resource) && valid.some(row => childIdOf(row) === childId && !isDate(row.date))) {
+      throw new HttpError(502, 'A growth measurement has an invalid date.');
+    }
+    rows.push(...valid);
     if (batch.length < PAGE_SIZE) return rows;
   }
   throw new HttpError(413, 'This date range has too many records to load at once.');
@@ -600,10 +613,10 @@ function savedEventFromOperation(operation: Operation): string {
   return operation.babyBuddyIds[0] || operation.babyBuddyId || `app:${operation.id}`;
 }
 
-function entryForLocalEvent(record: { id: string; adult: string; occurredAt: string; details: unknown }, now: Date): Record<string, unknown> {
+export function entryForLocalEvent(record: { id: string; adult: string; occurredAt: string; details: unknown }, now: Date): Record<string, unknown> {
   const details = isRecord(record.details) ? record.details : {};
   const entry = isRecord(details.entry) ? details.entry : {};
-  return { ...entry, t: relativeMinutes(record.occurredAt, now), id: `app:${record.id}`, by: record.adult };
+  return { ...entry, t: relativeMinutes(record.occurredAt, now), id: `app:${record.id}`, by: record.adult, version: entryVersion(record) };
 }
 
 function childView(row: Record<string, unknown>, dueDate: string | null) {
@@ -616,7 +629,7 @@ function childView(row: Record<string, unknown>, dueDate: string | null) {
   };
 }
 
-function unitContract(store: Store): Parameters<typeof mapEvent>[3] {
+export function unitContract(store: Store): Parameters<typeof mapEvent>[3] {
   const value = store.getSetting('app', 'unitContract');
   return isRecord(value) ? value as Parameters<typeof mapEvent>[3] : null;
 }
@@ -626,11 +639,11 @@ function appPeople(store: Store, me: string): unknown[] {
   return Array.isArray(people) ? people : [me];
 }
 
-function mappedResource(mapped: MappedEvent): string {
+export function mappedResource(mapped: MappedEvent): string {
   return mapped.writes.length ? [...new Set(mapped.writes.map(item => item.resource))].join('+') : `app:${mapped.local?.kind || 'event'}`;
 }
 
-function overlapEntryFromWrite(write: MappedWrite, now: Date, adult: string, id: string): { entry: Record<string, unknown>; occurredAt: string } {
+export function overlapEntryFromWrite(write: MappedWrite, now: Date, adult: string, id: string): { entry: Record<string, unknown>; occurredAt: string } {
   const occurredAt = String(write.body.start);
   const mapped = mapBabyBuddyRecord('feedings', { id: 0, ...write.body }, { ...write.metadata, adult }, now, adult);
   const entry: Record<string, unknown> = { ...mapped, id: `app:${id}`, by: adult };
@@ -662,7 +675,7 @@ async function periodRefusal(sessions: Sessions, session: Session, error: unknow
   return resource === 'sleep' ? overlapError(conflicts) : new HttpError(400, 'This time overlaps another entry. Change the start or end.');
 }
 
-function samePeriod(row: unknown, expected: Record<string, unknown>): boolean {
+export function samePeriod(row: unknown, expected: Record<string, unknown>): boolean {
   return isRecord(row) && ['start', 'end'].every(key => Math.abs(Date.parse(String(row[key])) - Date.parse(String(expected[key]))) < 1000);
 }
 
@@ -728,6 +741,7 @@ async function recoverSplit(store: Store, sessions: Sessions, session: Session, 
   const input = operation.requestBody as Record<string, any>, metadata = isRecord(operation.metadata) ? operation.metadata : {};
   const config = childConfig(store);
   if (metadata.needsReview) return operationResult(operation);
+  if (Object.hasOwn(input, 'beforeMetadata') && stable(input.beforeMetadata) !== stable(store.getEventMetadata('sleep', parseRecordId(input.id).id))) return markNeedsReview(store, operation);
   if (!config || config.id !== input.write.body.child) return markNeedsReview(store, operation);
   const { first, second, storedId, ambiguous } = await splitRows(store, sessions, session, operation);
   if (!isRecord(first) || childIdOf(first) !== config.id || ambiguous) return markNeedsReview(store, operation);
@@ -741,7 +755,78 @@ async function recoverSplit(store: Store, sessions: Sessions, session: Session, 
   return failSplit(store, operation);
 }
 
-export function createRecords({ store, sessions, now = () => new Date() }: { store: Store; sessions: Sessions; now?: () => Date }) {
+export function childInput(payload: Record<string, unknown>, now: () => Date) {
+  const operationId = requireOperationId(payload.operationId), firstName = payload.firstName;
+  if (typeof firstName !== 'string' || !firstName.trim() || firstName.trim().length > 255) throw new HttpError(400, 'Enter the baby’s first name, up to 255 characters.');
+  const today = localDate(now()), earliest = localDate(new Date(now().getTime() - 3 * 366 * 86_400_000));
+  if (!isDate(payload.birthDate) || payload.birthDate > today || payload.birthDate < earliest) throw new HttpError(400, 'Enter a birth date from the last 3 years, not in the future.');
+  if (payload.dueDate !== '' && payload.dueDate != null && !isDate(payload.dueDate)) throw new HttpError(400, 'Enter a valid due date.');
+  const babyBuddyBody = { first_name: firstName.trim(), last_name: '', birth_date: payload.birthDate };
+  const requestBody = { babyBuddy: babyBuddyBody, dueDate: payload.dueDate || null };
+  return {operationId, babyBuddyBody, requestBody};
+}
+
+export function mapNewEvent(store: Store, event: Record<string, unknown>, childId: number, current: Date, operationId: string): MappedEvent {
+  const mapped = mapEvent(event, childId, current, unitContract(store));
+  if (event.type === 'growth' && event.recumbent === true) {
+    const pairId = typeof event.growthPair === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.growthPair)
+      ? event.growthPair
+      : (mapped.writes.some(item => item.resource === 'weight') ? operationId : null);
+    if (pairId) {
+      for (const item of mapped.writes.filter(item => item.resource === 'height' || item.resource === 'weight')) {
+        item.metadata.growthPair = pairId;
+        item.metadata.recumbent = item.resource === 'height';
+      }
+    }
+  }
+  return mapped;
+}
+
+export function retainEditLinks(write: MappedWrite, event: Record<string, unknown>, metadata: ReturnType<Store['getEventMetadata']>) {
+  // Editing one part must not split a feeding session in the counts.
+  if (write.resource === 'feedings' && isRecord(metadata?.metadata) && metadata.metadata.sessionId) write.metadata.sessionId = metadata.metadata.sessionId;
+  if (event.type === 'med' && !Object.hasOwn(event, 'next') && isRecord(metadata?.metadata) && metadata.metadata.nextDoseHours != null) {
+    write.metadata.nextDoseHours = metadata.metadata.nextDoseHours;
+  }
+  if (event.type === 'growth' && isRecord(metadata?.metadata) && metadata.metadata.growthPair) {
+    write.metadata.growthPair = metadata.metadata.growthPair;
+    write.metadata.recumbent = metadata.metadata.recumbent === true;
+  }
+}
+
+export function createRecords({ store, sessions, now = () => new Date(), requireVersions = false }: { store: Store; sessions: Sessions; now?: () => Date; requireVersions?: boolean }) {
+  async function currentEntry(session: Session, id: string, action: string): Promise<Record<string, unknown> | null> {
+    const config = childConfig(store);
+    if (id.startsWith('app:')) {
+      const local = store.getAppEvent(id.slice(4));
+      if (!local) return null;
+      requirePermission(store, session, localResource(local.kind), 'view');
+      requirePermission(store, session, localResource(local.kind), action);
+      if (local.kind === 'appointment') requirePermission(store, session, 'children', 'view');
+      if (Number((isRecord(local.details) ? local.details.childId : null)) !== config?.id) return null;
+      return entryForLocalEvent(local, now());
+    }
+    const parsed = parseRecordId(id);
+    requirePermission(store, session, parsed.resource, 'view');
+    requirePermission(store, session, parsed.resource, action);
+    let row;
+    try { row = await sessions.request(session.sessionId, {resource: parsed.resource, method: 'GET', id: parsed.id}); }
+    catch (error) { if (status(error) === 404) return null; throw error; }
+    if (!isRecord(row) || childIdOf(row) !== config?.id) return null;
+    const metadata = store.getEventMetadata(parsed.resource, parsed.id);
+    requireVisitChildPermission(store, session, metadata?.metadata);
+    return {...mapBabyBuddyRecord(parsed.resource, row, isRecord(metadata?.metadata) ? metadata.metadata : null, now(), metadata?.adult || 'Unknown'), version: entryVersion(row, metadata)};
+  }
+  async function checkedWrite<T>(session: Session, id: string, operationId: string, version: unknown, action: string, write: () => Promise<T>): Promise<T> {
+    if (store.getOperation(operationId)) return write();
+    const result = await withEntryLock(store, id, async () => {
+      if (store.getOperation(operationId)) return {replay: true as const};
+      requireSettledEntry(store, id, operationId);
+      if (requireVersions || version !== undefined) requireEntryVersion(id, version, await currentEntry(session, id, action), requireVersions);
+      return {value: await write()};
+    });
+    return 'replay' in result ? write() : result.value;
+  }
   const activeChildSetups = new Set<string>();
   const inFlight = new Map<string, Promise<Record<string, unknown>>>();
   function withOpLock(id: string, task: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
@@ -761,7 +846,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
   function request(session: Session, input: Request): Promise<unknown> {
     return sessions.request(session.sessionId, input);
   }
-  async function operation(session: Session, id: string, owner = session.adult): Promise<Record<string, unknown>> {
+  async function operationUnchecked(session: Session, id: string, owner = session.adult): Promise<Record<string, unknown>> {
     const saved = store.getOperation(id);
     const childOperation = saved?.resource === 'children';
     const unresolved = saved && ['pending', 'finishing'].includes(saved.state);
@@ -797,29 +882,34 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
   }
   async function growth(session: Session) {
     requirePermission(store, session, 'children', 'view');
-    const config = childConfig(store), entries: Record<string, unknown>[] = [], unavailable: string[] = [];
+    const config = childConfig(store), entries: Record<string, unknown>[] = [], unavailable: string[] = [], failedResources: string[] = [];
     if (!config) return { entries, unavailable };
     const child = await request(session, { resource: 'children', method: 'GET', id: config.slug });
     if (!isRecord(child) || Number(child.id) !== config.id) throw new HttpError(409, 'The saved child link does not match Baby Buddy.');
     const current = now(), today = localDate(current), range = { from: NO_START, to: shiftDate(today, 1) }, seen = new Set<string>();
-    for (const resource of ['weight', 'height', 'head-circumference']) {
+    for (const resource of MEASUREMENTS) {
       if (!hasPermission(store, session, resource, 'view')) { unavailable.push(resource); continue; }
       let rows;
       try { rows = await listRows(sessions, session, resource, config.id, range); }
-      catch (error) { if (status(error) !== 403) throw error; unavailable.push(resource); continue; }
+      catch (error) {
+        if (status(error) === 401) throw error;
+        if (status(error) !== 403) failedResources.push(resource);
+        unavailable.push(resource);
+        continue;
+      }
       for (const row of rows) {
         if (childIdOf(row) !== config.id) continue;
-        if (!isDate(row.date)) throw new HttpError(502, 'A growth measurement has an invalid date.');
+        if (typeof row.date !== 'string') continue;
         const id = `${resource}:${row.id}`;
         if (row.date > today || seen.has(id)) continue;
         seen.add(id);
         const metadata = store.getEventMetadata(resource, String(row.id));
         const details = isRecord(metadata?.metadata) ? metadata.metadata : null;
-        entries.push({ ...mapBabyBuddyRecord(resource, row, details, current, metadata?.adult || 'Unknown'), date: row.date });
+        entries.push({ ...mapBabyBuddyRecord(resource, row, details, current, metadata?.adult || 'Unknown'), date: row.date, version: entryVersion(row, metadata) });
       }
     }
     entries.sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)));
-    return { entries, unavailable, childId: config.id };
+    return { entries, unavailable, failedResources, childId: config.id };
   }
   async function foods(session: Session) {
     requirePermission(store, session, 'children', 'view');
@@ -838,7 +928,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       seen.add(String(row.id));
       const metadata = store.getEventMetadata('feedings', String(row.id));
       const details = isRecord(metadata?.metadata) ? metadata.metadata : null;
-      entries.push(mapBabyBuddyRecord('feedings', row, details, current, metadata?.adult || 'Unknown'));
+      entries.push({...mapBabyBuddyRecord('feedings', row, details, current, metadata?.adult || 'Unknown'), version: entryVersion(row, metadata)});
     }
     // Overlapping meals use the existing local feeding fallback and retain the same metadata.
     for (const local of store.listAppEvents('0001-01-01T00:00:00.000Z', current.toISOString())) {
@@ -850,14 +940,16 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     entries.sort((a, b) => Number(a.t) - Number(b.t));
     return { entries, unavailable };
   }
-  async function state(session: Session, inputRange?: Range) {
+  async function state(session: Session, inputRange?: Range, options: {childOnly?: boolean} = {}) {
     const current = now(), today = localDate(current), range = validRange(inputRange, current);
     const storedSession = store.getSession(session.sessionId);
     const preferences = storedSession ? store.getSetting(`user:${storedSession.babyBuddyUserId}`, 'preferences') : null;
     const people = appPeople(store, session.adult);
     const resources = Object.fromEntries([...ALL_RESOURCES, 'children', 'timers'].map(resource => [resource, resourcePermissions(store, session, resource)]));
     const permissions = { canStopOtherAdultsTimers: storedSession ? store.getSetting(`user:${storedSession.babyBuddyUserId}`, 'timerDeletePermission') === true : false, resources };
-    const base = { me: session.adult, people, child: null, entries: [] as Record<string, unknown>[], upcomingAppointments: [] as Record<string, unknown>[], run: null, sleepRun: null, preferences: isRecord(preferences) ? preferences : {}, today, permissions };
+    const unavailableResources: string[] = [];
+    const resourceStatus = Object.fromEntries(ALL_RESOURCES.map(resource => [resource, permissions.resources[resource].view ? 'ok' : 'denied']));
+    const base = { me: session.adult, people, child: null, entries: [] as Record<string, unknown>[], upcomingAppointments: [] as Record<string, unknown>[], run: null, sleepRun: null, preferences: isRecord(preferences) ? preferences : {}, today, permissions, unavailableResources, resourceStatus };
     const config = childConfig(store);
     if (!config) {
       const pending = store.pendingOperations().find(operation => operation.resource === 'children' && childIdentity(operation));
@@ -869,11 +961,14 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     const childResponse = await request(session, { resource: 'children', method: 'GET', id: config.slug });
     if (!isRecord(childResponse) || Number(childResponse.id) !== config.id) throw new HttpError(409, 'The saved child link does not match Baby Buddy.');
     const child = childView(childResponse, config.dueDate);
+    if (options.childOnly) return {...base, child};
     const rowsByResource = await Promise.all(ALL_RESOURCES.map(async resource => {
       if (!permissions.resources[resource].view) return [resource, null] as const;
       try { return [resource, await listRows(sessions, session, resource, config.id, range)] as const; }
       catch (error) {
-        if (status(error) === 403) { permissions.resources[resource].view = false; return [resource, null] as const; }
+        if (status(error) === 401) throw error;
+        if (status(error) === 403) { permissions.resources[resource].view = false; resourceStatus[resource] = 'denied'; return [resource, null] as const; }
+        if (MEASUREMENTS.includes(resource)) { unavailableResources.push(resource); resourceStatus[resource] = 'failed'; return [resource, null] as const; }
         throw error;
       }
     }));
@@ -884,7 +979,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
         if (childIdOf(row) !== config.id || !insideRange(row, range)) continue;
         const metadata = store.getEventMetadata(resource, String(row.id));
         const details = isRecord(metadata?.metadata) ? { ...metadata.metadata, adult: metadata.adult } : null;
-        entries.push(mapBabyBuddyRecord(resource, row, details, current, metadata?.adult || 'Unknown'));
+        entries.push({...mapBabyBuddyRecord(resource, row, details, current, metadata?.adult || 'Unknown'), version: entryVersion(row, metadata)});
       }
     }
     const localFrom = localMidnight(range.from), localTo = localMidnight(range.to);
@@ -901,13 +996,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
   }
 
   async function createChild(session: Session, payload: Record<string, unknown>) {
-    const operationId = requireOperationId(payload.operationId), firstName = payload.firstName;
-    if (typeof firstName !== 'string' || !firstName.trim() || firstName.trim().length > 255) throw new HttpError(400, 'Enter the baby’s first name, up to 255 characters.');
-    const today = localDate(now()), earliest = localDate(new Date(now().getTime() - 3 * 366 * 86_400_000));
-    if (!isDate(payload.birthDate) || payload.birthDate > today || payload.birthDate < earliest) throw new HttpError(400, 'Enter a birth date from the last 3 years, not in the future.');
-    if (payload.dueDate !== '' && payload.dueDate != null && !isDate(payload.dueDate)) throw new HttpError(400, 'Enter a valid due date.');
-    const babyBuddyBody = { first_name: firstName.trim(), last_name: '', birth_date: payload.birthDate };
-    const requestBody = { babyBuddy: babyBuddyBody, dueDate: payload.dueDate || null };
+    const {operationId, babyBuddyBody, requestBody} = childInput(payload, now);
     const existing = store.getOperation(operationId);
     if (existing) {
       if (childIdentity(existing) !== `${babyBuddyBody.first_name.toLocaleLowerCase()}|${payload.birthDate}`) throw new HttpError(409, 'This save ID already has different data.');
@@ -950,23 +1039,12 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     const config = childConfig(store);
     if (!config) throw new HttpError(409, 'Set up the child before saving events.');
     if (event.what === 'appointment' || event.what === 'visit') requirePermission(store, session, 'children', 'view');
-    const current = now(), mapped = mapEvent(event, config.id, current, unitContract(store));
-    if (event.type === 'growth' && event.recumbent === true) {
-      const pairId = typeof event.growthPair === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.growthPair)
-        ? event.growthPair
-        : (mapped.writes.some(item => item.resource === 'weight') ? operationId : null);
-      if (pairId) {
-        for (const item of mapped.writes.filter(item => item.resource === 'height' || item.resource === 'weight')) {
-          item.metadata.growthPair = pairId;
-          item.metadata.recumbent = item.resource === 'height';
-        }
-      }
-    }
+    const current = now(), mapped = mapNewEvent(store, event, config.id, current, operationId);
     const by = loggedBy(event, owner), body = { event, writes: mapped.writes, local: mapped.local || null, by };
     const resource = mappedResource(mapped), existing = store.getOperation(operationId);
     if (existing) {
       const oldBody = isRecord(existing.requestBody) ? existing.requestBody : {};
-      if (existing.adult !== owner || existing.resource !== resource || stable(oldBody.event) !== stable(event)) throw new HttpError(409, 'This save ID already has different data.');
+      if (existing.adult !== owner || existing.resource !== resource || !sameEvent(oldBody, event)) throw new HttpError(409, 'This save ID already has different data.');
       return operation(session, operationId, owner);
     }
     const permissionResources = mapped.writes.map(write => write.resource);
@@ -1041,16 +1119,8 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       if (typeof metadata.metadata.photoOperationId === 'string') write.metadata.photoOperationId = metadata.metadata.photoOperationId;
       if (typeof metadata.metadata.photoName === 'string' && !write.metadata.photoName) write.metadata.photoName = metadata.metadata.photoName;
     }
-    const requestBody = { id, event, write, before: currentRow, by };
-    // Editing one part must not split a feeding session in the counts.
-    if (parsed.resource === 'feedings' && isRecord(metadata?.metadata) && metadata.metadata.sessionId) write.metadata.sessionId = metadata.metadata.sessionId;
-    if (event.type === 'med' && !Object.hasOwn(event, 'next') && isRecord(metadata?.metadata) && metadata.metadata.nextDoseHours != null) {
-      write.metadata.nextDoseHours = metadata.metadata.nextDoseHours;
-    }
-    if (event.type === 'growth' && isRecord(metadata?.metadata) && metadata.metadata.growthPair) {
-      write.metadata.growthPair = metadata.metadata.growthPair;
-      write.metadata.recumbent = metadata.metadata.recumbent === true;
-    }
+    const requestBody = { id, event, write, before: currentRow, beforeMetadata: metadata, by };
+    retainEditLinks(write, event, metadata);
     const record = begin(store, { id: operationId, adult: session.adult, resource: `update:${parsed.resource}`, intent: { action: 'update', target: id }, requestBody, metadata: { attempted: false } });
     if (!record.created) return operation(session, operationId);
     if (['sleep', 'feed', 'bottle', 'pump'].includes(String(event.type)) && Object.hasOwn(event, 'expected')) checkExpected(store, record.operation, event.expected, currentRow);
@@ -1068,7 +1138,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     });
   }
 
-  async function splitEvent(session: Session, id: string, payload: { operationId: string; split?: Record<string, unknown> }) {
+  async function splitEventUnchecked(session: Session, id: string, payload: { operationId: string; split?: Record<string, unknown> }) {
     const operationId = requireOperationId(payload.operationId);
     let split = payload.split;
     if (!isRecord(split) || !id.startsWith('sleep:')) throw new HttpError(400, 'Only a saved sleep can be split.');
@@ -1089,7 +1159,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     const write = mapEvent({ type: 'sleep', start: split.sleptAt, end: before.end, nap: before.nap, note: '' }, config.id, now(), unitContract(store)).writes[0];
     const baselineIds = (await allChildRows(sessions, session, 'sleep', config.id, windowQuery('sleep', write.body))).map(row => String(row.id));
     const adult = store.getEventMetadata('sleep', parsed.id)?.adult || session.adult;
-    const record = begin(store, { id: operationId, adult: session.adult, resource: 'split:sleep', intent: { action: 'split-sleep', target: id }, requestBody: { id, split, before, write, baselineIds, adult }, metadata: {} });
+    const record = begin(store, { id: operationId, adult: session.adult, resource: 'split:sleep', intent: { action: 'split-sleep', target: id }, requestBody: { id, split, before, beforeMetadata: store.getEventMetadata('sleep', parsed.id), write, baselineIds, adult }, metadata: {} });
     if (!record.created) return operation(session, operationId);
     checkExpected(store, record.operation, split.expected, before);
     return withOpLock(operationId, () => sendSplit(session, record.operation));
@@ -1116,7 +1186,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     }
   }
 
-  async function updateEvent(session: Session, id: string, payload: Payload) {
+  async function updateEventUnchecked(session: Session, id: string, payload: Payload) {
     const operationId = requireOperationId(payload.operationId);
     let event = payload.event;
     if (!isRecord(event)) throw new HttpError(400, 'Enter an event.');
@@ -1128,13 +1198,13 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
       const oldBody = isRecord(prior.requestBody) ? prior.requestBody : {};
       const resource = id.startsWith('app:') ? 'update-app-event' : `update:${parseRecordId(id).resource}`;
       const target = isRecord(prior.intent) ? prior.intent.target : null;
-      if (prior.adult !== session.adult || prior.resource !== resource || target !== id || stable(oldBody.event) !== stable(event)) throw new HttpError(409, 'This save ID already has different data.');
+      if (prior.adult !== session.adult || prior.resource !== resource || target !== id || !sameEvent(oldBody, event)) throw new HttpError(409, 'This save ID already has different data.');
       return operation(session, operationId);
     }
     return id.startsWith('app:') ? updateLocalEvent(session, id, operationId, event, config.id) : updateBabyBuddyEvent(session, id, operationId, event, config.id);
   }
 
-  async function deleteEvent(session: Session, id: string, payload: { operationId: string }) {
+  async function deleteEventUnchecked(session: Session, id: string, payload: { operationId: string; version?: string }) {
     const operationId = requireOperationId(payload.operationId), config = childConfig(store);
     if (!config) throw new HttpError(409, 'Set up the child before deleting events.');
     const prior = store.getOperation(operationId);
@@ -1159,7 +1229,7 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     requirePermission(store, session, parsed.resource, 'view');
     requirePermission(store, session, parsed.resource, 'delete');
     requireVisitChildPermission(store, session, store.getEventMetadata(parsed.resource, parsed.id)?.metadata);
-    const record = begin(store, { id: operationId, adult: session.adult, resource: `delete:${parsed.resource}`, intent: { action: 'delete', target: id }, requestBody: { id }, metadata: { attempted: false, retries: 0 } });
+    const record = begin(store, { id: operationId, adult: session.adult, resource: `delete:${parsed.resource}`, intent: { action: 'delete', target: id }, requestBody: { id, ...(payload.version ? {version: payload.version} : {}) }, metadata: { attempted: false, retries: 0 } });
     if (!record.created) return operation(session, operationId);
     return withOpLock(operationId, async () => {
       let sentDelete = false;
@@ -1222,5 +1292,12 @@ export function createRecords({ store, sessions, now = () => new Date() }: { sto
     return keepOverlapLocal(store, operationId, by, write, event, childId, current);
   }
 
+  function operation(session: Session, id: string, owner = session.adult): Promise<Record<string, unknown>> {
+    const saved = store.getOperation(id), target = isRecord(saved?.intent) ? saved.intent.target : null;
+    return typeof target === 'string' ? withEntryLock(store, target, () => operationUnchecked(session, id, owner)) : operationUnchecked(session, id, owner);
+  }
+  const updateEvent = (session: Session, id: string, payload: Payload) => checkedWrite(session, id, requireOperationId(payload.operationId), payload.event?.version, 'change', () => updateEventUnchecked(session, id, payload));
+  const deleteEvent = (session: Session, id: string, payload: {operationId: string; version?: string}) => checkedWrite(session, id, requireOperationId(payload.operationId), payload.version, 'delete', () => deleteEventUnchecked(session, id, payload));
+  const splitEvent = (session: Session, id: string, payload: {operationId: string; split?: Record<string, unknown>}) => checkedWrite(session, id, requireOperationId(payload.operationId), payload.split?.version, 'change', () => splitEventUnchecked(session, id, payload));
   return { state, growth, foods, createChild, createEvent, updateEvent, splitEvent, deleteEvent, operation };
 }

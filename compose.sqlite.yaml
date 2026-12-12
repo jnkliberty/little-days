@@ -1,0 +1,61 @@
+# New installations use one SQLite database. Older installations still use compose.yaml.
+name: little-days-sqlite
+
+services:
+  gateway:
+    build:
+      context: ./runtime
+    user: "${LITTLE_DAYS_UID:-1000}:${LITTLE_DAYS_GID:-1000}"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "18084"
+      LITTLE_DAYS_ORIGIN: ${LITTLE_DAYS_ORIGIN:?Run install.py first}
+      LITTLE_DAYS_STORAGE: sqlite
+      LITTLE_DAYS_DB: /data/little-days.sqlite
+      TZ: ${TZ:-UTC}
+      DATA_DIR: /data
+      # Caddy adds the phone's address to X-Forwarded-For; the passcode count uses the last entry.
+      LITTLE_DAYS_TRUST_PROXY: "true"
+      # AI turns on when you add your own key to .env; with no key it stays off, except for an OpenAI-compatible server on
+      # localhost, which needs no key. Set LITTLE_DAYS_AI_ENABLED=false to keep it off.
+      # The provider is anthropic (default) or openai (any OpenAI-compatible API). Standard ANTHROPIC_API_KEY or OPENAI_API_KEY
+      # settings in your shell are never read.
+      LITTLE_DAYS_AI_ENABLED: ${LITTLE_DAYS_AI_ENABLED:-true}
+      LITTLE_DAYS_AI_PROVIDER: ${LITTLE_DAYS_AI_PROVIDER:-}
+      LITTLE_DAYS_AI_BASE_URL: ${LITTLE_DAYS_AI_BASE_URL:-}
+      LITTLE_DAYS_AI_MODEL: ${LITTLE_DAYS_AI_MODEL:-}
+      LITTLE_DAYS_AI_API_KEY: ${LITTLE_DAYS_AI_API_KEY:-}
+      LITTLE_DAYS_ANTHROPIC_API_KEY: ${LITTLE_DAYS_ANTHROPIC_API_KEY:-}
+      # Optional web push alerts contact (mailto: or public https: URL) required by Apple APNs / VAPID.
+      LITTLE_DAYS_PUSH_CONTACT: ${LITTLE_DAYS_PUSH_CONTACT:-}
+    volumes:
+      - type: bind
+        source: ./data/gateway
+        target: /data
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:18084:18084"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:18084/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    environment:
+      LITTLE_DAYS_HOST: ${LITTLE_DAYS_HOST:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    ports:
+      - "${LITTLE_DAYS_BIND:-127.0.0.1}:${LITTLE_DAYS_HTTPS_PORT:-443}:443"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

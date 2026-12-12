@@ -34,6 +34,7 @@
     if (!response.ok) {
       const error = new Error(body.error || (response.status === 401 ? 'Sign in is required.' : 'The server could not complete this request.'));
       error.status = response.status;
+      if (body.code === 'stale_entry') Object.assign(error, {code: body.code, id: body.id, current: body.current, deleted: body.deleted === true});
       // A sleep overlap names the saved sleeps it crosses, so the page can word it in the adult's language.
       if (body.code === 'sleep_overlap' && Array.isArray(body.conflicts)) Object.assign(error, {code: body.code, conflicts: body.conflicts});
       throw error;
@@ -108,7 +109,7 @@
     try { response = await fetch(path, {method, credentials: 'same-origin', headers: headers(), body: form, signal}); }
     catch(error) { const failure = timedOut(error, signal); failure.operationId=opId; throw failure; }
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw Object.assign(new Error(body.error || 'The server could not complete this request.'), {status: response.status,operationId:opId,code:{413:'photo_size',415:'photo_type'}[response.status]});
+    if (!response.ok) throw Object.assign(new Error(body.error || 'The server could not complete this request.'), {status: response.status,operationId:opId,code:{413:'photo_size',415:'photo_type'}[response.status]},body.code==='stale_entry'?{code:body.code,id:body.id,current:body.current,deleted:body.deleted===true}:{});
     try { return await operationResult(body,opId); } catch(error) { error.operationId=opId; throw error; }
   };
   window.LittleDaysAPI = {
@@ -181,7 +182,7 @@
       createEntry: (event, opId) => confirmed('/api/events', 'POST', {event},opId),
       updateEntry: (id, event, opId) => confirmed(`/api/events/${encodeURIComponent(id)}`, 'PATCH', {event},opId),
       splitEntry: (id, split, opId) => confirmed(`/api/events/${encodeURIComponent(id)}/split`, 'POST', {split},opId),
-      deleteEntry: (id, opId, keepalive) => confirmed(`/api/events/${encodeURIComponent(id)}`, 'DELETE', {},opId,keepalive),
+      deleteEntry: (id, opId, keepalive, version) => confirmed(`/api/events/${encodeURIComponent(id)}`, 'DELETE', {version},opId,keepalive),
       startTimer: (timer, opId) => confirmed('/api/timers', 'POST', timer,opId),
       changeTimerStart: (id, start, opId) => confirmed(`/api/timers/${encodeURIComponent(id)}/start-time`, 'POST', {start}, opId),
       changeTimerSide: (id, side, opId) => confirmed(`/api/timers/${encodeURIComponent(id)}/side`, 'POST', {side}, opId),
@@ -194,7 +195,7 @@
       saveReminder: (id, preferences, opId) => id ? confirmed(`/api/reminders/${encodeURIComponent(id)}`, 'PATCH', preferences,opId) : confirmed('/api/reminders', 'POST', preferences,opId),
       deleteReminder: (id, opId, keepalive) => confirmed(`/api/reminders/${encodeURIComponent(id)}`, 'DELETE', {}, opId, keepalive),
       savePreferences: (preferences, opId) => confirmed('/api/preferences','PATCH',preferences,opId),
-      saveDuty: (who,note,opId) => confirmed('/api/duty','POST',{who,note},opId),
+      saveDuty: (who,note,opId,expectedDutyVersion) => confirmed('/api/duty','POST',{who,note,expectedDutyVersion},opId),
     },
   };
 })();

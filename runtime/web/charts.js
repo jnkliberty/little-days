@@ -161,8 +161,9 @@ globalThis.LittleDaysCharts = (() => {
   // do not fit there at that spacing (just after midnight, or about 40 bottles), the spacing shrinks evenly to fit; bars may
   // then touch. In the first 33 minutes the space is narrower than one bar, so the bars start at midnight and may reach past now.
   function dlBars(marks, now = 1440) {
+    const atNow = Math.ceil(now);
     const bottles = marks.filter(m => !m.nurse), most = Math.max(0, ...bottles.map(m => m.ml || 0)) || 1;
-    const lo = dlX(0) + DL.bar / 2, hi = Math.max(lo, dlX(now) - DL.bar / 2);
+    const lo = dlX(0) + DL.bar / 2, hi = Math.max(lo, dlX(atNow) - DL.bar / 2);
     const step = bottles.length > 1 ? Math.min(DL.bar + 1, (hi - lo) / (bottles.length - 1)) : DL.bar + 1;
     const tall = DL.base - DL.room - 2;
     const bars = bottles.map(m => ({...m, x:Math.max(lo, dlX(m.t)), top:DL.base - (m.ml ? 2 + tall * m.ml / most : DL.hollow)})).sort((a, b) => a.t - b.t);
@@ -171,9 +172,9 @@ globalThis.LittleDaysCharts = (() => {
     return bars;
   }
   function dayline(marks, now, label) {
-    const {w, h, base, bar, dot, r} = DL;
+    const {w, h, base, bar, dot, r} = DL, nowX = dlX(Math.ceil(now)).toFixed(2);
     let out = `<line class="base" x1="${dlX(0)}" x2="${dlX(1440)}" y1="${base}" y2="${base}" vector-effect="non-scaling-stroke"/>`
-      + `<line class="now-tick" x1="${dlX(now)}" x2="${dlX(now)}" y1="2" y2="${h - 1}" vector-effect="non-scaling-stroke"/>`;
+      + `<line class="now-tick" x1="${nowX}" x2="${nowX}" y1="2" y2="${h - 1}" vector-effect="non-scaling-stroke"/>`;
     for (const m of marks.filter(m => m.nurse)) out += `<circle class="nurse" cx="${dlX(m.t)}" cy="${dot}" r="${r}"/>`;
     // Taller bars first, so a short bar close in time is drawn over a tall one, never hidden under it.
     for (const b of dlBars(marks, now).sort((a, z) => a.top - z.top)) {

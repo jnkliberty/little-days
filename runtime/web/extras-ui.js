@@ -4,6 +4,7 @@
 globalThis.LittleDaysExtrasUI = (() => {
   'use strict';
   const NB = '\u00a0';
+  const TL_EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
   const PRELOAD_AHEAD = 3;
   const MAX_LIST_CALLS = 100;
   const SG = () => globalThis.LittleDaysSleepGuides;
@@ -294,19 +295,19 @@ globalThis.LittleDaysExtrasUI = (() => {
 
   function syncTimer() {
     stopTimer();
-    if (X.mode !== 'timelapse' || !X.playing || X.photosState !== 'ok' || X.photos.length <= 1 || prefersReducedMotion()) return;
+    if (document.hidden || X.mode !== 'timelapse' || !X.playing || X.photosState !== 'ok' || X.photos.length <= 1 || prefersReducedMotion()) return;
     timer = setInterval(() => {
-      if (X.mode !== 'timelapse' || !X.playing) { stopTimer(); return; }
+      if (document.hidden || X.mode !== 'timelapse' || !X.playing) { stopTimer(); return; }
       if (X.idx >= X.photos.length - 1) {
         X.playing = false;
         stopTimer();
-        render();
+        updateTimelapseInPlace(false);
         return;
       }
       X.idx += 1;
       X.imgError = false;
       preloadAhead(X.idx);
-      render();
+      updateTimelapseInPlace(true);
     }, 1000);
   }
 
@@ -437,7 +438,7 @@ globalThis.LittleDaysExtrasUI = (() => {
     X.idx = idx;
     const item = X.photos[idx];
     const atStart = idx === 0, atEnd = idx === total - 1;
-    const pct = Math.round(((idx + 1) / total) * 100);
+    const ratio = ((idx + 1) / total).toFixed(4);
     const photoAgeDays = item.iso ? LittleDaysCareMath.ageDaysOf(S.child?.birthDate, item.iso) : null;
     const ageLine = ageText(photoAgeDays);
     const dateStr = weekdayShortDate(item.iso);
@@ -457,8 +458,8 @@ globalThis.LittleDaysExtrasUI = (() => {
       + `<div class="tl-stage">${stageBody}</div>`
       + `<div class="tl-meta">`
       + `<div class="tl-age">${esc(headline)}</div>`
-      + (subParts.length ? `<div class="tl-date-cap">${esc(subParts.join(' · '))}</div>` : '')
-      + `<span class="prog" role="progressbar" aria-label="${esc(tr('tlTitle'))}" aria-valuenow="${idx + 1}" aria-valuemin="1" aria-valuemax="${total}"><i style="width:${pct}%"></i></span>`
+      + `<div class="tl-date-cap"${subParts.length ? '' : ' hidden'}>${esc(subParts.join(' · '))}</div>`
+      + `<span class="prog" role="progressbar" aria-label="${esc(tr('tlTitle'))}" aria-valuenow="${idx + 1}" aria-valuemin="1" aria-valuemax="${total}"><i style="transform:scaleX(${ratio})"></i></span>`
       + (rm ? `<div class="tl-rm-note">${esc(tr('rmNote'))}</div>` : '')
       + `</div></div>`
       + `<div class="tl-controls">`
@@ -467,6 +468,64 @@ globalThis.LittleDaysExtrasUI = (() => {
       + `<button type="button" class="back tl-ctrl" data-act="extras-tl-next"${atEnd ? ' disabled' : ''}>${glyph('chev')}<span>${esc(tr('next'))}</span></button>`
       + `</div>`
       + `</div></div>`;
+  }
+
+  function updateTimelapseInPlace(animateSlide = true) {
+    const player = typeof document !== 'undefined' ? document.querySelector('.tl-player') : null;
+    const img = player?.querySelector('.tl-img');
+    if (!player || !img || X.mode !== 'timelapse' || X.photosState !== 'ok' || !X.photos.length || X.imgError) {
+      render();
+      return;
+    }
+    const total = X.photos.length;
+    const idx = Math.max(0, Math.min(total - 1, X.idx));
+    X.idx = idx;
+    const item = X.photos[idx];
+    const atStart = idx === 0, atEnd = idx === total - 1;
+    const ratio = ((idx + 1) / total).toFixed(4);
+    const photoAgeDays = item.iso ? LittleDaysCareMath.ageDaysOf(S.child?.birthDate, item.iso) : null;
+    const ageLine = ageText(photoAgeDays);
+    const dateStr = weekdayShortDate(item.iso);
+    const caption = item.title || item.photoName || '';
+    const headline = ageLine || dateStr;
+    const subParts = ageLine ? [dateStr, caption].filter(Boolean) : [caption].filter(Boolean);
+    const rm = prefersReducedMotion();
+    const toggleIcon = X.playing ? glyph('pause') : glyph('play');
+    const toggleLabel = X.playing ? tr('pause') : (atEnd && total > 1 ? tr('playAgain') : tr('play'));
+
+    const countEl = player.querySelector('.tl-count');
+    if (countEl) countEl.textContent = tr('countOf', idx + 1, total);
+    if (img.getAttribute('src') !== item.url) {
+      img.getAnimations?.().forEach(a => a.cancel());
+      img.src = item.url;
+      img.alt = caption || dateStr || tr('tlTitle');
+      if (animateSlide && !rm && !document.hidden && img.animate) {
+        img.animate([{opacity: 0.35}, {opacity: 1}], {duration: 180, easing: TL_EASE_OUT});
+      }
+    }
+    const ageEl = player.querySelector('.tl-age');
+    if (ageEl) ageEl.textContent = headline;
+    const capEl = player.querySelector('.tl-date-cap');
+    if (capEl) { capEl.hidden = !subParts.length; capEl.textContent = subParts.join(' · '); }
+    const prog = player.querySelector('.tl-meta .prog');
+    if (prog) {
+      prog.setAttribute('aria-valuenow', String(idx + 1));
+      prog.setAttribute('aria-valuemax', String(total));
+      if (prog.firstElementChild) prog.firstElementChild.style.transform = `scaleX(${ratio})`;
+    }
+    const prevBtn = player.querySelector('[data-act="extras-tl-prev"]');
+    const nextBtn = player.querySelector('[data-act="extras-tl-next"]');
+    const toggleBtn = player.querySelector('[data-act="extras-tl-toggle"]');
+    const active = document.activeElement;
+    if (prevBtn) prevBtn.disabled = atStart;
+    if (nextBtn) nextBtn.disabled = atEnd;
+    if (toggleBtn) {
+      toggleBtn.disabled = total === 1 || rm;
+      toggleBtn.innerHTML = `${toggleIcon}<span>${esc(toggleLabel)}</span>`;
+    }
+    if ((active === prevBtn && atStart) || (active === nextBtn && atEnd)) {
+      (toggleBtn && !toggleBtn.disabled ? toggleBtn : player.querySelector('[data-act="extras-tl-close"]'))?.focus({preventScroll: true});
+    }
   }
 
   /* ---------- open / close / actions ---------- */
@@ -511,22 +570,23 @@ globalThis.LittleDaysExtrasUI = (() => {
     X.idx = next;
     X.imgError = false;
     preloadAhead(X.idx);
-    render();
+    updateTimelapseInPlace(true);
   }
 
   function toggleTimelapse() {
     if (X.photos.length <= 1 || prefersReducedMotion()) return;
+    let restarted = false;
     if (X.playing) {
       X.playing = false;
       stopTimer();
     } else {
-      if (X.idx >= X.photos.length - 1) X.idx = 0;
+      if (X.idx >= X.photos.length - 1) { X.idx = 0; restarted = true; }
       X.imgError = false;
       X.playing = true;
       preloadAhead(X.idx);
       syncTimer();
     }
-    render();
+    updateTimelapseInPlace(restarted);
   }
 
   function handle(a) {
@@ -571,6 +631,106 @@ globalThis.LittleDaysExtrasUI = (() => {
       render();
     }
   }, true);
+
+  document.addEventListener('visibilitychange', () => {
+    if (X.mode !== 'timelapse') return;
+    if (document.hidden) stopTimer();
+    else if (X.playing) syncTimer();
+  });
+
+  const tlMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  tlMotion?.addEventListener?.('change', () => {
+    if (X.mode !== 'timelapse') return;
+    if (tlMotion.matches) { X.playing = false; stopTimer(); }
+    render();
+  });
+
+  // Swipe left/right on the photo stage steps through photos; swipe down on the player closes it.
+  let tlDrag = null;
+  document.addEventListener('pointerdown', ev => {
+    if (!ev.isPrimary || tlDrag || X.mode !== 'timelapse' || X.photosState !== 'ok' || S.sheet) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const player = ev.target.closest?.('.tl-player');
+    if (!player || ev.target.closest?.('button, a, [role="button"]')) return;
+    tlDrag = {
+      id: ev.pointerId, x: ev.clientX, y: ev.clientY, axis: null,
+      player, stage: ev.target.closest?.('.tl-stage'), img: player.querySelector('.tl-img'),
+      dx: 0, dy: 0, samples: [], wasPlaying: X.playing,
+    };
+  });
+  document.addEventListener('pointermove', ev => {
+    const d = tlDrag;
+    if (!d || ev.pointerId !== d.id) return;
+    if (!d.player.isConnected || X.mode !== 'timelapse') { tlDrag = null; return; }
+    const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+    if (!d.axis) {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (d.stage && Math.abs(dx) >= Math.abs(dy)) {
+        d.axis = 'x';
+        stopTimer();
+        try { d.stage.setPointerCapture(ev.pointerId); } catch {}
+      } else if (dy > 0 && d.player.scrollTop <= 0 && Math.abs(dy) > Math.abs(dx)) {
+        d.axis = 'y';
+        stopTimer();
+        try { d.player.setPointerCapture(ev.pointerId); } catch {}
+      } else {
+        tlDrag = null;
+        return;
+      }
+    }
+    d.dx = dx; d.dy = dy;
+    if (typeof pushSample === 'function') pushSample(d, ev.clientX, ev.clientY);
+    if (prefersReducedMotion()) return;
+    if (d.axis === 'x' && d.img?.isConnected) {
+      const atEdge = (dx > 0 && X.idx === 0) || (dx < 0 && X.idx >= X.photos.length - 1);
+      const pos = atEdge && typeof rubberband === 'function' ? rubberband(dx, d.stage?.clientWidth || 320) : dx;
+      d.img.style.transform = `translateX(${pos}px)`;
+    } else if (d.axis === 'y') {
+      const y = dy < 0 && typeof rubberband === 'function' ? rubberband(dy, 120) : dy;
+      d.player.style.transform = `translateY(${y}px)`;
+      d.player.style.opacity = String(Math.max(0.35, 1 - Math.max(0, y) / 360));
+    }
+  });
+  function endTlDrag(ev, cancelled) {
+    const d = tlDrag;
+    if (!d || (ev && ev.pointerId !== d.id)) return;
+    tlDrag = null;
+    try { if (d.stage?.hasPointerCapture?.(d.id)) d.stage.releasePointerCapture(d.id); } catch {}
+    try { if (d.player?.hasPointerCapture?.(d.id)) d.player.releasePointerCapture(d.id); } catch {}
+    if (!d.axis || !d.player.isConnected || X.mode !== 'timelapse') return;
+    const {vx, vy} = typeof trailingVelocity === 'function' ? trailingVelocity(d) : {vx: 0, vy: 0};
+    if (d.axis === 'x') {
+      const delta = !cancelled && (Math.abs(d.dx) >= 48 || (Math.abs(vx) > 350 && Math.abs(d.dx) >= 24)) ? (d.dx < 0 ? 1 : -1) : 0;
+      const canStep = delta !== 0 && X.idx + delta >= 0 && X.idx + delta < X.photos.length;
+      if (d.img?.isConnected) {
+        const cur = getComputedStyle(d.img).transform;
+        d.img.style.transform = '';
+        if (!canStep && !prefersReducedMotion() && cur !== 'none' && d.img.animate) {
+          d.img.animate([{transform: cur}, {transform: 'translateX(0)'}], {duration: 160, easing: TL_EASE_OUT});
+        }
+      }
+      if (canStep) { stepTimelapse(delta); return; }
+      if (d.wasPlaying && X.playing) syncTimer();
+      return;
+    }
+    const projY = d.dy + (typeof project === 'function' ? project(vy, 0.99) : 0);
+    if (!cancelled && d.dy > 24 && projY > 110) {
+      d.player.style.transform = '';
+      d.player.style.opacity = '';
+      closeLayer();
+      return;
+    }
+    const curT = getComputedStyle(d.player).transform, curO = getComputedStyle(d.player).opacity;
+    d.player.style.transform = '';
+    d.player.style.opacity = '';
+    if (!prefersReducedMotion() && curT !== 'none' && d.player.animate) {
+      d.player.animate([{transform: curT, opacity: +curO}, {transform: 'translateY(0)', opacity: 1}], {duration: 180, easing: TL_EASE_OUT});
+    }
+    if (d.wasPlaying && X.playing) syncTimer();
+  }
+  document.addEventListener('pointerup', ev => endTlDrag(ev, false));
+  document.addEventListener('pointercancel', ev => endTlDrag(ev, true));
+  window.addEventListener('blur', () => endTlDrag(null, true));
 
   document.addEventListener('keydown', ev => {
     if (!X.mode || S.sheet || S.confirmStop) return;

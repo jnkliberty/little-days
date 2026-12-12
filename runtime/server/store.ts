@@ -91,9 +91,28 @@ function parseJson(value: string): unknown {
   return JSON.parse(value);
 }
 
+// All statements and checks share one connection. Never wait for network I/O inside a write.
+export function transaction<T>(db: DatabaseSync, fn: () => T): T {
+  if (db.isTransaction) return fn();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    if (result instanceof Promise) throw new Error('A local transaction must be synchronous.');
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export function openStore(path: string) {
   const db = new DatabaseSync(path);
   if (path !== ':memory:') chmodSync(path, 0o600);
+  return createStore(db);
+}
+
+export function createStore(db: DatabaseSync) {
   db.exec(`
     PRAGMA foreign_keys = ON;
     PRAGMA journal_mode = WAL;
@@ -195,6 +214,7 @@ export function openStore(path: string) {
   }
 
   return {
+    atomic: <T>(fn: () => T) => transaction(db,fn),
     cries: createCryStore(db),
     ...createAlertStore(db),
     createSession(input: SessionInput): void {
@@ -209,6 +229,9 @@ export function openStore(path: string) {
     },
     liveSessionHashesForUser(userId: number, nowMs = Date.now()): string[] {
       return (db.prepare('SELECT id_hash FROM sessions WHERE babybuddy_user_id = ? AND expires_at > ?').all(userId, nowMs) as { id_hash: string }[]).map(row => row.id_hash);
+    },
+    deleteRemovedSessions(people: string[]): void {
+      db.prepare('DELETE FROM sessions WHERE adult NOT IN (SELECT value FROM json_each(?))').run(JSON.stringify(people));
     },
     deleteExpiredSessions(nowMs: number): number {
       return Number(db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowMs).changes);
@@ -235,8 +258,7 @@ export function openStore(path: string) {
     },
     beginOperation(input: OperationInput): { created: boolean; operation: Operation } {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.id)) throw new Error('operation id must be a UUID');
-      db.exec('BEGIN IMMEDIATE');
-      try {
+      return transaction(db, () => {
         const existing = decodeOperation(db.prepare('SELECT * FROM operations WHERE id = ?').get(input.id) as Record<string, unknown> | undefined);
         if (existing) {
           const same = existing.adult === input.adult && existing.resource === input.resource &&
@@ -244,7 +266,6 @@ export function openStore(path: string) {
             canonical(existing.requestBody) === canonical(input.requestBody) &&
             canonical(existing.metadata) === canonical(input.metadata);
           if (!same) throw new Error('operation id reused with different input');
-          db.exec('COMMIT');
           return { created: false, operation: existing };
         }
         const now = Date.now();
@@ -252,12 +273,8 @@ export function openStore(path: string) {
           (id, adult, resource, intent_json, request_json, metadata_json, state, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
           .run(input.id, input.adult, input.resource, canonical(input.intent), canonical(input.requestBody), canonical(input.metadata), now, now);
-        db.exec('COMMIT');
         return { created: true, operation: { ...input, state: 'pending', babyBuddyId: null, babyBuddyIds: [], createdAt: now, updatedAt: now } };
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
+      });
     },
     getOperation(id: string): Operation | null {
       return decodeOperation(db.prepare('SELECT * FROM operations WHERE id = ?').get(id) as Record<string, unknown> | undefined);
@@ -357,7 +374,21 @@ export function openStore(path: string) {
       const row = db.prepare('SELECT id, adult, kind, occurred_at, details_json FROM app_events WHERE id = ?').get(id) as Record<string, unknown> | undefined;
       return row ? { id: String(row.id), adult: String(row.adult), kind: String(row.kind), occurredAt: String(row.occurred_at), details: parseJson(String(row.details_json)) } : null;
     },
-    deleteAppEvent(id: string): void { db.prepare('DELETE FROM app_events WHERE id = ?').run(id); },
+    deleteAppEvent(key: string): void {
+      const appointment = this.getAppEvent(key)?.kind === 'appointment', targetId = 'app:' + key;
+      db.prepare('DELETE FROM app_events WHERE id = ?').run(key);
+      if (appointment) {
+        // A completed retry needs the target and a digest, never the deleted note or its earlier versions.
+        const rows = db.prepare(`SELECT id, request_json FROM operations
+          WHERE resource IN ('app:appointment','update-app-event','delete-app-event')
+            AND state IN ('saved','failed','cancelled') AND (id = ? OR json_extract(intent_json,'$.target') = ?)`).all(key, targetId);
+        const scrub = db.prepare('UPDATE operations SET request_json = ? WHERE id = ?');
+        for (const row of rows) {
+          const {event} = JSON.parse(String(row.request_json));
+          scrub.run(canonical({id: targetId, eventHash: hashSecret(canonical(event))}), row.id);
+        }
+      }
+    },
     saveEventResult(opId: string, state: Operation['state'], meta: MetadataInput, linkedId: string, allIds?: string[]): void {
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -385,8 +416,8 @@ export function openStore(path: string) {
     deleteAppEventResult(opId: string, key: string, targetId: string): void {
       db.exec('BEGIN IMMEDIATE');
       try {
-        this.deleteAppEvent(key);
         this.finishOperation(opId, 'saved', targetId);
+        this.deleteAppEvent(key);
         db.exec('COMMIT');
       } catch (error) { db.exec('ROLLBACK'); throw error; }
     },
@@ -408,15 +439,13 @@ export function openStore(path: string) {
       return (db.prepare('SELECT * FROM care_actions WHERE user_id = ? ORDER BY sequence').all(userId) as Record<string, unknown>[]).map(row => ({ revision: String(row.sequence), userId: Number(row.user_id), operationId: String(row.operation_id), action: row.action as CareAction['action'], confirmationId: row.confirmation_id == null ? null : String(row.confirmation_id), value: parseJson(String(row.value_json)), createdAt: String(row.created_at) }));
     },
     appendDutyHistory(input: { operationId: string; who: string; note: string; adult: string; occurredAt: string }): void {
-      db.exec('BEGIN IMMEDIATE');
-      try {
+      return transaction(db, () => {
         db.prepare(`INSERT INTO settings (scope, key, value_json) VALUES ('app', 'duty', ?) ON CONFLICT(scope,key) DO UPDATE SET value_json=excluded.value_json`).run(canonical(input.who));
         db.prepare(`INSERT INTO settings (scope, key, value_json) VALUES ('app', 'dutyNote', ?) ON CONFLICT(scope,key) DO UPDATE SET value_json=excluded.value_json`).run(canonical(input.note));
         db.prepare(`INSERT INTO settings (scope, key, value_json) VALUES ('app', 'dutyNoteBy', ?) ON CONFLICT(scope,key) DO UPDATE SET value_json=excluded.value_json`).run(canonical(input.adult));
         db.prepare(`INSERT INTO settings (scope, key, value_json) VALUES ('app', 'dutyNoteAt', ?) ON CONFLICT(scope,key) DO UPDATE SET value_json=excluded.value_json`).run(canonical(input.occurredAt));
         db.prepare('INSERT INTO duty_history (operation_id, who, note, adult, occurred_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(operation_id) DO NOTHING').run(input.operationId, input.who, input.note, input.adult, input.occurredAt);
-        db.exec('COMMIT');
-      } catch (error) { db.exec('ROLLBACK'); throw error; }
+      });
     },
     listDutyHistory(): { operationId: string; who: string; note: string; adult: string; occurredAt: string }[] {
       return (db.prepare('SELECT operation_id, who, note, adult, occurred_at FROM duty_history ORDER BY sequence').all() as Record<string, unknown>[]).map(row => ({ operationId: String(row.operation_id), who: String(row.who), note: String(row.note), adult: String(row.adult), occurredAt: String(row.occurred_at) }));

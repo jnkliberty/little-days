@@ -75,3 +75,16 @@ test('cancelled Undo restores the timer and ignores its late stop reply', async 
   assert.equal(S.message, 'Undone.');
   assert.deepEqual(S.run, timer);
 });
+
+test('a saved entry with an unresolvable sleep end clears the retry without hiding the warning',()=>{
+  let outcome:any;
+  const context:any={S:{pendingOps:{}},finalOperation:(result:any,label:any)=>{outcome={status:result.status,label:label()};},
+    LittleDaysAPI:{state:async()=>({})},applyServerData:()=>{},render:()=>{}};
+  vm.createContext(context);
+  vm.runInContext(readFileSync(new URL('../web/parent-feedback.js',import.meta.url),'utf8'),context);
+  const handled=context.interruptedSleepAttention({status:'saved',eventSaved:true,sleepNeedsAttention:true},()=>'',{});
+  assert.equal(handled,true);
+  assert.equal(outcome.status,'saved');
+  assert.ok(outcome.label.includes('Sleep'));
+  assert.deepEqual(context.S.pendingOps,{});
+});

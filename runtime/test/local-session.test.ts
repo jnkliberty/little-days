@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSessionService} from '../server/session.ts';
+import {openStore} from '../server/store.ts';
+
+test('local sign-in requires one-use CSRF, checks active identity after restart, and ends access on switch', async t => {
+  const store = openStore(':memory:');
+  t.after(() => store.close());
+  const accounts = [{id:3,username:'First'}, {id:5,username:'Second'}];
+  const local = {accounts:() => accounts, read:(id:number) => ({id})};
+  const create = () => createSessionService({store,local});
+  const sessions = create();
+  const token = sessions.issueLoginCsrf();
+  await assert.rejects(sessions.select('First','bad'));
+  const first = await sessions.select('First', token);
+  await assert.rejects(sessions.select('First',token));
+  await assert.rejects(sessions.login('First','',sessions.issueLoginCsrf()));
+  const afterRestart = create();
+  assert.deepEqual(await afterRestart.identity(first.sessionId), accounts[0]);
+  assert.deepEqual(await afterRestart.identityForUser(3), accounts[0]);
+  assert.deepEqual(await afterRestart.requestForActiveUser(3,{method:'GET',resource:'notes'}),{id:3});
+  const second = await afterRestart.select('Second',first.csrfToken,first.sessionId);
+  assert.equal(afterRestart.get(first.sessionId),null);
+  await assert.rejects(afterRestart.requestForActiveUser(3,{method:'GET',resource:'notes'}));
+  await assert.rejects(afterRestart.identityForUser(3));
+  assert.deepEqual(await afterRestart.request(second.sessionId,{method:'GET',resource:'notes'}),{id:5});
+  accounts[1].id = 6;
+  assert.equal(afterRestart.get(second.sessionId),null);
+  await assert.rejects(afterRestart.identityForUser(5));
+});

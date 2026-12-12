@@ -206,9 +206,10 @@ globalThis.LittleDaysCryUI = (() => {
 
   function openCry() {
     if (!can('add') || S.auth !== 'ready') return;
+    const opener = S.lastClick || keyOf(document.activeElement) || null;
     leaveCry();
     const tap = newTap();
-    C.tap = tap; C.screen = 'cry'; C.sheet = null;
+    C.tap = tap; C.screen = 'cry'; C.sheet = null; C.opener = opener;
     loadPassages();
     if (!tap.complete) loadMissing(tap, todayISO());
     if (!C.home.loaded) { tap.waitHome = true; prepareRec(tap); tap.strip = 'start'; if (!pollHome()) homeArrived(tap); }
@@ -369,9 +370,11 @@ globalThis.LittleDaysCryUI = (() => {
   }
   function openPast() {
     const fromSettings = S.sheet?.kind === 'settings';
+    const opener = fromSettings ? null : (S.lastClick || keyOf(document.activeElement) || null);
     leaveCry();
     if (fromSettings) S.sheet = null;
     C.pastFrom = fromSettings ? 'settings' : null;
+    C.opener = opener;
     C.screen = 'cries';
     C.list.limit = 30;
     void loadList();
@@ -379,9 +382,11 @@ globalThis.LittleDaysCryUI = (() => {
   }
   function closeScreen() {
     const backToSettings = C.screen === 'cries' && C.pastFrom === 'settings';
-    stopPlaying(); leaveCry(); C.screen = null; C.pastFrom = null;
+    const opener = C.opener;
+    stopPlaying(); leaveCry(); C.screen = null; C.pastFrom = null; C.opener = null;
     if (backToSettings) { S.sheet = {kind: 'settings'}; void LittleDaysAlertsUI.refresh(render); }
     render();
+    if (!backToSettings && opener) { const el = byKey(opener); if (el) el.focus({preventScroll: true}); }
   }
 
   // A sign-in, a switch or a sign-out (app.js calls this at the top of each render): every queue and recording of the last adult
@@ -415,7 +420,7 @@ globalThis.LittleDaysCryUI = (() => {
       next: [glyph('check'), tr('recOn'), tr('recOnSub'), ''],
       start: [dot, tr('startT'), '', ''],
       unsaved: [ring, tr('unsavedT'), tr('lostSub'), tap.canRetry ? btn('cry-retry-save', tr('tryAgain')) : ''],
-      rec: [dot, tr('recording'), tr('hold'),`<span class="n" role="timer">${tr('left', left)}</span><span class="prog"><i style="transform:scaleX(${(10 - left) / 10});animation-duration:10000ms;animation-delay:-${Math.min(10000, Math.max(0, Date.now() - (tap.recAt || Date.now())))}ms"></i></span>`],
+      rec: [dot, tr('recording'), tr('hold'),`<span class="n" role="timer">${tr('left', left)}</span><span class="prog"><i style="transform:scaleX(${(10 - left) / 10});animation-duration:10000ms;animation-delay:-${Math.min(10000, Math.max(0, Math.round(tap.recAt ? performance.now() - tap.recAt : 0)))}ms"></i></span>`],
       saved: [glyph('check'), tr('clipSaved'), tap.secs ? tr('secs', tap.secs) : '', can('change') ? `<button type="button" class="textlink" data-act="cry-strip-delete">${tr('del')}</button>` : ''],
       gone: [ring, tr('goneT'), '', ''],
       micoff: [ring, tr('micOff'), tr('micOffSub'), btn('cry-retry-mic', tr('tryAgain'))],
@@ -432,11 +437,14 @@ globalThis.LittleDaysCryUI = (() => {
   }
   // The countdown moves in place each 250 ms, so a redraw never takes the focus. The rating line closes 15 minutes after the tap.
   function tickStrip() {
-    if (C.tap && screenOpen() && !C.sheet && rateShut(C.tap) && document.querySelector('.cry-rate:not(.shut)')) render();
-    const tap = C.tap, el = document.querySelector('.cry-rec[data-state="rec"]');
-    if (!tap || !el || tap.strip !== 'rec') return;
-    const left = stripLeft(tap), n = el.querySelector('.n'), bar = el.querySelector('.prog i');
-    if (n) n.textContent = tr('left', left);
+    if (!C.tap) return;
+    if (screenOpen() && !C.sheet && rateShut(C.tap) && document.querySelector('.cry-rate:not(.shut)')) render();
+    const tap = C.tap;
+    if (tap.strip !== 'rec') return;
+    const el = document.querySelector('.cry-rec[data-state="rec"]');
+    if (!el) return;
+    const left = stripLeft(tap), n = el.querySelector('.n'), bar = el.querySelector('.prog i'), nextText = tr('left', left);
+    if (n && n.textContent !== nextText) n.textContent = nextText;
     if (bar && matchMedia('(prefers-reduced-motion:reduce)').matches) bar.style.transform = `scaleX(${(10 - left) / 10})`;
   }
 
@@ -769,6 +777,7 @@ globalThis.LittleDaysCryUI = (() => {
     C.list.cries = C.list.cries.filter(c => c.id !== id);
     listWrite(() => api().deleteCry(id));
     render();
+    requestAnimationFrame(() => document.querySelector('.formscreen[data-kind^="cr"] [data-act="cry-close"]')?.focus({preventScroll: true}));
   }
   // "Delete" on the strip: no question, no Undo. The cry takes no new clip.
   function deleteStripClip() {
@@ -811,7 +820,7 @@ globalThis.LittleDaysCryUI = (() => {
     if ((v !== 'on' && v !== 'off') || home.saving) return;
     const before = home.sound;
     Object.assign(home, {sound: v, saving: true});
-    api().sound(v).then(reply => { if (C.owner !== owner || C.home !== home) return; if (reply.status !== 200) throw new Error('refused'); })
+    api().sound(v).then(reply => { if (C.owner !== owner || C.home !== home) return; if (reply.status !== 200) throw new Error('refused'); if (S.message === t('tryAgain')) S.message = ''; })
       .catch(() => { if (C.owner !== owner || C.home !== home) return; home.sound = before; changeFailed(); }).finally(() => { if (C.owner !== owner || C.home !== home) return; home.saving = false; home.rev++; void pollHome(); render(); });
     render();
   }
@@ -891,8 +900,12 @@ globalThis.LittleDaysCryUI = (() => {
       handle(C.sheet.kind === 'first' ? 'cry-first-later' : 'cry-sheet-keep');
       return;
     }
-    if (ev.key !== 'Escape' || S.sheet || S.confirmStop) return;
-    if (C.screen) { ev.preventDefault(); closeScreen(); }
+    if (S.sheet || S.confirmStop || S.confirmDelete) return;
+    if (C.screen && ev.key === 'Tab') {
+      trapTab(ev, '.formscreen[data-kind^="cr"] button:not([disabled]), .formscreen[data-kind^="cr"] a[href], .formscreen[data-kind^="cr"] summary');
+      return;
+    }
+    if (ev.key === 'Escape' && C.screen) { ev.preventDefault(); closeScreen(); }
   });
   setInterval(tickStrip, 250);
 

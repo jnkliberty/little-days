@@ -874,11 +874,16 @@ export function createAlerts({
     } catch { /* Alert sync never fails an adult's saved write. */ }
   }
 
+  function onTimerChange(): void {
+    void refreshForecast('feed');
+    void refreshForecast('nap');
+  }
+
   async function flush(): Promise<void> {
     await Promise.allSettled([forecastChain.feed, forecastChain.nap]);
   }
 
-  return { config, subscribe, unsubscribe, validatePreferences, savePreferences, onEnroll, onWrite, flush, start, stop, tick };
+  return { config, subscribe, unsubscribe, validatePreferences, savePreferences, onEnroll, onWrite, onTimerChange, flush, start, stop, tick };
 }
 
 export type AlertService = ReturnType<typeof createAlerts>;

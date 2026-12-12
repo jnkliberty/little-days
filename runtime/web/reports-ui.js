@@ -141,7 +141,7 @@ globalThis.LittleDaysReportsUI = (() => {
   const tr = (k, ...a) => { const v = W[k][L()]; return typeof v === 'function' ? v(...a) : v; };
 
   /* ---------- state ---------- */
-  const R = {kind: null, period: 7, backTo: 'charts', opener: null, state: 'idle', entries: [], growth: [], open: {}, seq: 0, owner: ''};
+  const R = {kind: null, period: 7, backTo: 'charts', opener: null, state: 'idle', loadedKind: null, loadedPeriod: null, entries: [], growth: [], open: {}, seq: 0, owner: ''};
   const MONTHS = {
     en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
     es: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
@@ -232,7 +232,7 @@ globalThis.LittleDaysReportsUI = (() => {
     return Promise.all(chunks.map(c => LittleDaysAPI.state(c.from, c.to))).then(replies => {
       const byId = new Map();
       for (const reply of replies) {
-        if (!reply || !Array.isArray(reply.entries)) throw new Error('incomplete');
+        if (!reply || !Array.isArray(reply.entries) || reply.unavailableResources?.length) throw new Error('incomplete');
         const serverDay = /^\d{4}-\d{2}-\d{2}$/.test(reply.today || '') ? reply.today : today;
         const offset = isoDay(serverDay, today) * 1440;
         for (const e of reply.entries) byId.set(String(e.id), {...shiftEntry(e, offset), id: String(e.id)});
@@ -258,13 +258,17 @@ globalThis.LittleDaysReportsUI = (() => {
     const tasks = [loadStateChunks(chunks, today), needsGrowth(kind) ? LittleDaysAPI.growth() : Promise.resolve({entries: []})];
     Promise.all(tasks).then(([entries, growthReply]) => {
       if (seq !== R.seq || owner !== R.owner || R.kind !== kind) return;
-      if (!growthReply || !Array.isArray(growthReply.entries)) throw new Error('growth');
+      if (!growthReply || !Array.isArray(growthReply.entries) || growthReply.failedResources?.length) throw new Error('growth');
       R.entries = entries;
       R.growth = growthReply.entries;
+      R.loadedKind = kind;
+      R.loadedPeriod = R.period;
       R.state = 'ok';
       render();
     }).catch(() => {
       if (seq !== R.seq || owner !== R.owner || R.kind !== kind) return;
+      R.loadedKind = null;
+      R.loadedPeriod = null;
       R.state = 'error';
       render();
     });
@@ -294,6 +298,7 @@ globalThis.LittleDaysReportsUI = (() => {
 
   /* ---------- Home Monday card ("Her week is ready") ---------- */
   function homeSummaryText(today, nowMin) {
+    if(S.unavailableResources?.length)return '';
     const p = permissions();
     const weekDates = Array.from({length: 9}, (_, i) => shiftISO(today, -8 + i));
     const haveAll = weekDates.every(d => homeReads.has(d));
@@ -322,7 +327,8 @@ globalThis.LittleDaysReportsUI = (() => {
   /* ---------- shared sheet building blocks ---------- */
   function sheetWrap(title, bodyHTML) {
     const back = R.backTo === 'home' ? tr('backHome') : tr('backCharts');
-    return `<div class="formscreen rp-sheet" data-kind="report-${esc(R.kind)}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="wrap t-plain charts-page">`
+    const busy = R.state === 'loading' && R.loadedKind === R.kind ? ' aria-busy="true"' : '';
+    return `<div class="formscreen rp-sheet" data-kind="report-${esc(R.kind)}" role="dialog" aria-modal="true" aria-label="${esc(title)}"${busy}><div class="wrap t-plain charts-page">`
       + `<header class="bar"><button type="button" class="back" data-act="report-close">${glyph('back')}${esc(back)}</button><h1>${esc(title)}</h1><span></span></header>`
       + bodyHTML + `</div></div>`;
   }
@@ -438,7 +444,7 @@ globalThis.LittleDaysReportsUI = (() => {
   }
 
   function weeklyHTML() {
-    if (R.state === 'loading') return sheetWrap(tr('weeklyTitle'), loadingCards());
+    if (R.state === 'loading' && R.loadedKind !== 'weekly') return sheetWrap(tr('weeklyTitle'), loadingCards());
     if (R.state === 'error') return sheetWrap(tr('weeklyTitle'), errorCard());
     const rep = RP().weeklyReport({entries: R.entries, growthEntries: R.growth, todayISO: todayISO(), nowMin: nowM(), birthDate: S.child?.birthDate, permissions: permissions(), spanish: S.lang === 'es'});
     const rowsHTML = weeklySummaryRows(rep);
@@ -452,20 +458,27 @@ globalThis.LittleDaysReportsUI = (() => {
     return sheetWrap(tr('weeklyTitle'), summary + weeklyOverviewCard(rep) + growthCard + guideCard(rep.guide));
   }
 
-  let lastPlotWidth = 0;
-  function reportPlotWidth() {
+  let lastPlotWidth = 0, plotResizeRaf = 0;
+  function measurePlotWidth() {
     const measured = typeof document !== 'undefined' ? Math.floor(document.querySelector('.rp-sheet .plot')?.clientWidth || 0) : 0;
-    if (measured >= 200) { lastPlotWidth = measured; return measured; }
+    if (measured >= 200) return measured;
     const vw = typeof globalThis.innerWidth === 'number' && globalThis.innerWidth > 0 ? globalThis.innerWidth : 390;
     const maxW = vw >= 960 ? 720 : 480;
-    const w = Math.max(256, Math.min(vw, maxW) - 64);
+    return Math.max(256, Math.min(vw, maxW) - 64);
+  }
+  function reportPlotWidth() {
+    const w = measurePlotWidth();
     lastPlotWidth = w;
     return w;
   }
   globalThis.addEventListener?.('resize', () => {
-    if (!R.kind) return;
-    const next = reportPlotWidth();
-    if (next !== lastPlotWidth) { lastPlotWidth = next; render(); }
+    if (!R.kind || plotResizeRaf) return;
+    plotResizeRaf = requestAnimationFrame(() => {
+      plotResizeRaf = 0;
+      if (!R.kind) return;
+      const next = measurePlotWidth();
+      if (next !== lastPlotWidth) { lastPlotWidth = next; render(); }
+    });
   });
 
   /* ---------- Report 2: Sleep ---------- */
@@ -496,11 +509,13 @@ globalThis.LittleDaysReportsUI = (() => {
 
   function sleepHTML() {
     const today = todayISO(), nowMin = nowM(), endOffset = RP().reportEndOffset(nowMin);
+    const keepLoaded = R.state === 'loading' && R.loadedKind === 'sleep';
+    const dataPeriod = keepLoaded ? (R.loadedPeriod || R.period) : R.period;
     const meta = `${rangeLabel(shiftISO(today, endOffset - R.period), shiftISO(today, endOffset - 1))} · ${tr('fullDays', R.period)}`;
     const head = `<div class="t-sleep">${periodBar([7, 14, 30], R.period, meta)}</div>`;
-    if (R.state === 'loading') return sheetWrap(tr('sleepTitle'), head + loadingCards());
+    if (R.state === 'loading' && !keepLoaded) return sheetWrap(tr('sleepTitle'), head + loadingCards());
     if (R.state === 'error') return sheetWrap(tr('sleepTitle'), head + errorCard());
-    const rep = RP().sleepReport({entries: R.entries, todayISO: today, nowMin, windowDays: R.period, birthDate: S.child?.birthDate, spanish: S.lang === 'es'});
+    const rep = RP().sleepReport({entries: R.entries, todayISO: today, nowMin, windowDays: dataPeriod, birthDate: S.child?.birthDate, spanish: S.lang === 'es'});
     if (!rep.loggedDays) return sheetWrap(tr('sleepTitle'), head + emptyCard('emptySleep') + guideCard(rep.guide));
     const summary = `<section class="card t-sleep"><div class="rp-hero"><p class="rp-hero-val">${esc(fmtDur(rep.avgSleepMin))}<span class="rp-hero-unit">${esc(tr('aDay'))}</span></p></div>`
       + `<div class="rp-stats">`
@@ -599,15 +614,17 @@ globalThis.LittleDaysReportsUI = (() => {
 
   function eatingHTML() {
     const today = todayISO(), nowMin = nowM(), endOffset = RP().reportEndOffset(nowMin);
+    const keepLoaded = R.state === 'loading' && R.loadedKind === 'eating';
+    const dataPeriod = keepLoaded ? (R.loadedPeriod || R.period) : R.period;
     const meta = `${rangeLabel(shiftISO(today, endOffset - R.period), shiftISO(today, endOffset - 1))} · ${tr('fullDays', R.period)}`;
     const head = `<div class="t-feed">${periodBar([7, 14, 30], R.period, meta)}</div>`;
-    if (R.state === 'loading') return sheetWrap(tr('eatingTitle'), head + loadingCards());
+    if (R.state === 'loading' && !keepLoaded) return sheetWrap(tr('eatingTitle'), head + loadingCards());
     if (R.state === 'error') return sheetWrap(tr('eatingTitle'), head + errorCard());
-    const rep = RP().eatingReport({entries: R.entries, todayISO: today, nowMin, windowDays: R.period, birthDate: S.child?.birthDate, spanish: S.lang === 'es'});
+    const rep = RP().eatingReport({entries: R.entries, todayISO: today, nowMin, windowDays: dataPeriod, birthDate: S.child?.birthDate, spanish: S.lang === 'es'});
     if (!rep.totalFeeds) return sheetWrap(tr('eatingTitle'), head + emptyCard('emptyFeeds') + guideCard(rep.guide));
     const isOne = rep.totalFeeds === 1;
     const onlyDay = isOne ? rep.days.find(d => d.feedCount > 0) : null;
-    const hero = isOne ? `${esc(tr('oneFeedWord'))}<span class="rp-hero-unit">${esc(tr('feedInDays', R.period))}</span>`
+    const hero = isOne ? `${esc(tr('oneFeedWord'))}<span class="rp-hero-unit">${esc(tr('feedInDays', dataPeriod))}</span>`
       : `${esc(fmt1(rep.avgFeeds))}<span class="rp-hero-unit">${esc(tr('feedsUnit'))}</span>`;
     const stats = isOne
       ? (rep.avgBottleMl > 0 ? `<div class="rp-stats"><div class="rp-stat tinted rp-stat-wide"><span class="rp-stat-label">${esc(tr('bottleAvg'))}</span><span class="rp-stat-val">${esc(fmtVolume(rep.avgBottleMl))}</span>${bottleStatSubHTML(rep, true)}</div></div>` : '')
@@ -668,14 +685,16 @@ globalThis.LittleDaysReportsUI = (() => {
 
   function doctorHTML() {
     const p = permissions(), days = R.period === 14 ? 14 : 7, today = todayISO(), nowMin = nowM();
+    const keepLoaded = R.state === 'loading' && R.loadedKind === 'doctor';
+    const dataDays = keepLoaded ? (R.loadedPeriod === 14 ? 14 : 7) : days;
     const endOffset = RP().reportEndOffset(nowMin);
     const range = rangeLabel(shiftISO(today, endOffset - days), shiftISO(today, endOffset - 1));
     const age = ageText(LittleDaysCareMath.ageDaysOf(S.child?.birthDate, today));
     const meta = [babyName(), age, range].filter(Boolean).join(' · ');
     const head = periodBar([7, 14], days, meta);
-    if (R.state === 'loading') return sheetWrap(tr('doctorTitle'), head + loadingCards());
+    if (R.state === 'loading' && !keepLoaded) return sheetWrap(tr('doctorTitle'), head + loadingCards());
     if (R.state === 'error') return sheetWrap(tr('doctorTitle'), head + errorCard());
-    const rep = RP().doctorReport({entries: R.entries, growthEntries: R.growth, todayISO: today, nowMin, windowDays: days, birthDate: S.child?.birthDate, permissions: p});
+    const rep = RP().doctorReport({entries: R.entries, growthEntries: R.growth, todayISO: today, nowMin, windowDays: dataDays, birthDate: S.child?.birthDate, permissions: p});
     const avgs = doctorAveragesCard(rep.averages);
     const growthRows = growthRowsHTML(rep.growth, false);
     const growth = growthRows ? `<section class="card"><h2>${esc(tr('latestGrowth'))}</h2><div class="rp-kv-list">${growthRows}</div></section>` : '';
@@ -685,8 +704,9 @@ globalThis.LittleDaysReportsUI = (() => {
       const dp = partsOf(d.date);
       return `<div class="rp-day-item"><div class="rp-day-date"><span class="wd">${esc(WDS[lang][dp.wd])}</span><span class="num">${dp.d}</span></div><div class="rp-day-lines">${doctorDayLines(d)}</div></div>`;
     }).join('');
-    const dayList = dayItems ? `<section class="card"><h2>${esc(tr('dayByDay'))}</h2><p class="sub rp-sub-gap">${esc(tr('dayByDaySub', days))}</p><div class="rp-day-list">${dayItems}</div></section>` : '';
-    const actions = `<div class="rp-actions"><button type="button" class="btn-primary" data-act="report-print">${esc(tr('printReport'))}</button><a class="textlink" href="${esc(rep.exportUrl)}" download="little-days.csv" data-act="report-csv">${esc(tr('downloadCsv'))}${glyph('chev')}</a></div>`;
+    const dayList = dayItems ? `<section class="card"><h2>${esc(tr('dayByDay'))}</h2><p class="sub rp-sub-gap">${esc(tr('dayByDaySub', dataDays))}</p><div class="rp-day-list">${dayItems}</div></section>` : '';
+    const csv = S.sampleReadOnly ? '' : `<a class="textlink" href="${esc(rep.exportUrl)}" download="little-days.csv" data-act="report-csv">${esc(tr('downloadCsv'))}${glyph('chev')}</a>`;
+    const actions = `<div class="rp-actions"><button type="button" class="btn-primary" data-act="report-print">${esc(tr('printReport'))}</button>${csv}</div>`;
     if (!avgs && !growth && !rep.medicines.length && !dayItems) return sheetWrap(tr('doctorTitle'), head + emptyCard('emptyDoctor'));
     return sheetWrap(tr('doctorTitle'), head + actions + avgs + growth + meds + dayList);
   }
@@ -698,6 +718,8 @@ globalThis.LittleDaysReportsUI = (() => {
     R.opener = S.lastClick || keyOf(document.activeElement) || null;
     R.kind = kind;
     R.period = 7;
+    R.loadedKind = null;
+    R.loadedPeriod = null;
     R.open = {};
     loadReport();
     requestAnimationFrame(() => document.querySelector('.rp-sheet [data-act="report-close"]')?.focus({preventScroll: true}));
@@ -705,7 +727,7 @@ globalThis.LittleDaysReportsUI = (() => {
 
   function closeReport() {
     const opener = R.opener;
-    R.kind = null; R.state = 'idle'; R.opener = null; R.seq++;
+    R.kind = null; R.state = 'idle'; R.loadedKind = null; R.loadedPeriod = null; R.opener = null; R.seq++;
     render();
     if (opener) { const el = byKey(opener); if (el) el.focus({preventScroll: true}); }
   }
@@ -731,7 +753,7 @@ globalThis.LittleDaysReportsUI = (() => {
   function checkOwner() {
     const owner = S.auth === 'ready' ? `${meKey()}:${S.child?.id || ''}` : '';
     if (owner === R.owner) return;
-    R.owner = owner; R.kind = null; R.state = 'idle'; R.entries = []; R.growth = []; R.open = {}; R.seq++;
+    R.owner = owner; R.kind = null; R.state = 'idle'; R.loadedKind = null; R.loadedPeriod = null; R.entries = []; R.growth = []; R.open = {}; R.seq++;
   }
 
   function layerHTML() {

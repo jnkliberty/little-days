@@ -1,6 +1,8 @@
 import json
 import subprocess
 import sys
+import tempfile
+from unittest.mock import call, patch
 import unittest
 from pathlib import Path
 
@@ -99,24 +101,65 @@ class WrittenFiles(unittest.TestCase):
     def test_env_file_has_the_settings_the_compose_file_reads_and_no_secret(self):
         text = install.env_text("https://baby.example.org:8443", "America/Chicago", 1000, 1001)
         lines = dict(line.split("=", 1) for line in text.splitlines() if line and not line.startswith("#"))
+        self.assertEqual(lines["COMPOSE_FILE"], "compose.sqlite.yaml")
         self.assertEqual(lines["LITTLE_DAYS_ORIGIN"], "https://baby.example.org:8443")
         self.assertEqual((lines["LITTLE_DAYS_HOST"], lines["LITTLE_DAYS_HTTPS_PORT"]), ("baby.example.org", "8443"))
         self.assertEqual((lines["TZ"], lines["LITTLE_DAYS_UID"], lines["LITTLE_DAYS_GID"]), ("America/Chicago", "1000", "1001"))
         self.assertEqual(lines["LITTLE_DAYS_BIND"], "127.0.0.1")
         self.assertNotIn("KEY", text.replace("LITTLE_DAYS_ANTHROPIC_API_KEY", ""))
 
-    def test_dry_run_must_report_the_expected_number_of_new_accounts(self):
-        install.expect_accounts('{"mode": "dry-run", "accountChanges": 2}', 2)
-        with self.assertRaises(install.StepError):
-            install.expect_accounts('{"mode": "dry-run", "accountChanges": 0}', 2)
-        with self.assertRaises(install.StepError):
-            install.expect_accounts("not json", 2)
+    def test_household_goes_only_to_the_new_database_via_stdin(self):
+        adults = [{"username": "river", "role": "owner"}, {"username": "wren", "role": "caregiver"}]
+        with patch.object(install, "compose") as compose:
+            install.step_create_accounts(adults)
+        expected = install.household_text(adults)
+        self.assertEqual(compose.call_args_list, [
+            call("run", "--rm", "--no-deps", "-T", "gateway", "node", "server/init-local.ts", mode, stdin=expected)
+            for mode in ("--dry-run", "--apply")
+        ])
 
+    def test_fresh_install_cannot_overwrite_either_generation_of_data(self):
+        answers = {"origin": "https://localhost", "zone": "UTC", "adults": [{"username": "river", "role": "owner"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(install, "ROOT", root), patch.object(install, "DATA", root / "data"):
+                install.prepare_files(answers)
+                self.assertEqual(list((root / "data").iterdir()), [root / "data/gateway"])
+                self.assertEqual((root / ".env").stat().st_mode & 0o777, 0o600)
+                self.assertEqual((root / "data/gateway").stat().st_mode & 0o777, 0o700)
+                (root / ".env").rename(root / "saved")
+                with self.assertRaises(SystemExit):
+                    install.prepare_files(answers)
+                self.assertFalse((root / ".env").exists())
 
-class TimerGrant(unittest.TestCase):
-    def test_every_owner_may_stop_and_switch_timers_and_no_caregiver_may(self):
-        adults = [{"username": "river", "role": "owner"}, {"username": "wren", "role": "caregiver"}, {"username": "ash", "role": "owner"}]
-        self.assertEqual(install.timer_flags(adults), ["--timer-stop-adult", "river", "--timer-stop-adult", "ash"])
+    def test_preview_validates_the_compose_file_without_creating_data(self):
+        with patch.object(sys, "argv", ["install.py", "--dry-run"]), patch.object(install, "prepare_files") as write, \
+                patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertEqual(install.main(), 0)
+            write.assert_not_called()
+            self.assertIn("compose.sqlite.yaml", run.call_args.args[0])
+            self.assertIn("config", run.call_args.args[0])
+
+    def test_build_failure_leaves_no_install_to_block_a_retry(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ROOT", Path(tmp)), \
+                patch.object(install, "DATA", Path(tmp) / "data"), \
+                patch.object(install, "compose", side_effect=[subprocess.CompletedProcess([], 0, stdout=""), install.StepError("build", "offline")]):
+            with self.assertRaises(install.StepError):
+                install.build_and_prepare({"origin": "https://localhost", "zone": "UTC"})
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_existing_containers_block_a_second_fresh_install_before_build(self):
+        with patch.object(install, "check_new_install"), patch.object(install, "compose") as compose:
+            compose.return_value.stdout = "existing-container"
+            with self.assertRaisesRegex(SystemExit, "already has containers"):
+                install.build_and_prepare({"origin": "https://localhost"})
+            compose.assert_called_once_with("ps", "--all", "--quiet", origin="https://localhost")
+
+    def test_migration_does_not_reuse_the_legacy_docker_project(self):
+        def project(file):
+            lines = (install.ROOT / file).read_text(encoding="utf-8").splitlines()
+            return next(line for line in lines if line.startswith("name: "))
+        self.assertNotEqual(project("compose.yaml"), project(install.COMPOSE_FILE))
 
 
 class StepOrder(unittest.TestCase):

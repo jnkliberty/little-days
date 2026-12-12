@@ -854,7 +854,7 @@ test('resource classification covers update/delete/split/takeOverStops, recovere
     assert.equal(recovered.body.status, 'saved');
     assert.ok(f.store.getAlertDue(String(recovered.body.id)), 'recovered pending medicine must schedule alert');
 
-    // Removed household account receives 0 alerts even if its session row remains in SQLite
+    // Removing a household account revokes its sessions and phone subscriptions.
     const rem = await reqJson(f.router, s2, 'POST', '/api/reminders', {
       operationId: op('91'), recipient: 'Rowan', what: 'feed', scheduledAt: new Date(f.now() - 1000).toISOString(), enabled: true,
     });
@@ -888,7 +888,15 @@ test('resource classification covers update/delete/split/takeOverStops, recovere
     });
     await alertsNoRowan.tick();
     assert.equal(sentRemoved.length, 0, 'removed household account must receive 0 alerts');
-    // Control check: the exact same reminder DOES send when Rowan is still a configured account
+    assert.equal(f.store.getSession(s2.sessionId), null);
+    // A returning member must sign in and subscribe again to receive the same reminder.
+    const returned = await f.makeSession('Rowan');
+    f.store.upsertPushSubscription({
+      endpoint: 'https://web.push.apple.com/rowan-removed',
+      ...phoneKeys(),
+      sessionIdHash: hashSecret(returned.sessionId),
+      nowMs: f.now(),
+    });
     f.sentPushes.length = 0;
     await f.alerts.tick();
     assert.equal(f.sentPushes.filter(p => p.url === 'https://web.push.apple.com/rowan-removed').length, 1, 'configured account receives the same reminder');

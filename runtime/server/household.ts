@@ -4,9 +4,10 @@ import type { SessionService } from './session.ts';
 import type { Store } from './store.ts';
 import { canonical } from './store.ts';
 import { getZone } from './zone.ts';
+import { createHash } from 'node:crypto';
 
 type Session = { sessionId: string; csrfToken: string; adult: string };
-type RecordService = ReturnType<typeof createRecords>;
+type RecordService = Pick<ReturnType<typeof createRecords>, 'state'>;
 type Sessions = Pick<SessionService, 'get'>;
 type Range = { from: string; to: string };
 type Person = string | { name?: string; username?: string; id?: string | number; onDuty?: boolean; on_duty?: boolean };
@@ -107,8 +108,11 @@ function stripLegacyAlerts(body: unknown): unknown {
   return rest;
 }
 
-export function createHousehold({ store, sessions, records }: { store: Store; sessions: Sessions; records: RecordService }) {
+export function createHousehold({ store, sessions, records, requireDutyVersion = false }: { store: Store; sessions: Sessions; records: RecordService; requireDutyVersion?: boolean }) {
   function scope(session: Session): string { return `user:${adultId(store, sessions, session)}`; }
+  function dutyVersion(): string {
+    return createHash('sha256').update(canonical(['duty', 'dutyNote', 'dutyNoteAt'].map(key => store.getSetting('app', key)))).digest('hex');
+  }
 
   function getPreferences(session: Session): Record<string, unknown> {
     const value = store.getSetting(scope(session), 'preferences');
@@ -134,7 +138,10 @@ export function createHousehold({ store, sessions, records }: { store: Store; se
   async function state(session: Session, range?: Range) {
     const base = await records.state(session, range) as Record<string, unknown>;
     const userId = adultId(store, sessions, session);
-    const duty = store.getSetting('app', 'duty'), reminders = store.getSetting(`user:${userId}`, 'reminders');
+    const storedDuty = store.getSetting('app', 'duty'), reminders = store.getSetting(`user:${userId}`, 'reminders');
+    const configured = store.getSetting('app', 'people');
+    const names = (Array.isArray(configured) ? configured : canonicalPeople(base)).map(person => personName(person as Person));
+    const duty = typeof storedDuty === 'string' && names.includes(storedDuty) ? storedDuty : null;
     const people = canonicalPeople(base).map(person => {
       if (typeof person === 'string') return { name: person, onDuty: person === duty };
       const name = personName(person);
@@ -145,7 +152,7 @@ export function createHousehold({ store, sessions, records }: { store: Store; se
       .map(item => reminderEntry(stripLegacyDelivery(item) as Record<string, unknown>, String(base.today)))
       .filter(isRecord);
     const entries = Array.isArray(base.entries) ? [...base.entries, ...mappedReminders] : mappedReminders;
-    return { ...base, entries, people, preferences: getPreferences(session), duty: typeof duty === 'string' ? duty : session.adult, dutyNote: store.getSetting('app', 'dutyNote') || '', dutyNoteBy: store.getSetting('app', 'dutyNoteBy') || '', dutyNoteAt: store.getSetting('app', 'dutyNoteAt') || null, dutyHistory: store.listDutyHistory(), reminders: mappedReminders };
+    return { ...base, entries, people, preferences: getPreferences(session), duty, dutyVersion: dutyVersion(), dutyNote: duty ? store.getSetting('app', 'dutyNote') || '' : '', dutyNoteBy: duty ? store.getSetting('app', 'dutyNoteBy') || '' : '', dutyNoteAt: duty ? store.getSetting('app', 'dutyNoteAt') || null : null, dutyHistory: store.listDutyHistory(), reminders: mappedReminders };
   }
 
   function savePreference(session: Session, payload: unknown) {
@@ -162,12 +169,9 @@ export function createHousehold({ store, sessions, records }: { store: Store; se
     }
     const begun = sameOperation(store, input);
     if (!begun.created) return operationResult(begun.operation);
-    try {
-      store.putSetting(scope(session), 'preferences', value);
-      store.finishOperation(id, 'saved', `preferences:${adultId(store, sessions, session)}`);
-      return { status: 'saved', id: `preferences:${adultId(store, sessions, session)}` };
-    }
-    catch { return { status: 'pending', pendingOperation: id }; }
+    store.putSetting(scope(session), 'preferences', value);
+    store.finishOperation(id, 'saved', `preferences:${adultId(store, sessions, session)}`);
+    return { status: 'saved', id: `preferences:${adultId(store, sessions, session)}` };
   }
 
   function saveDuty(session: Session, payload: unknown) {
@@ -177,7 +181,8 @@ export function createHousehold({ store, sessions, records }: { store: Store; se
     const known = store.getSetting('app', 'people');
     const adults = Array.isArray(known) ? known.map(person => personName(person as Person)) : [session.adult];
     if (!adults.includes(who)) throw new HttpError(400, 'Choose a named adult in this household.');
-    const input = { id, adult: session.adult, resource: 'duty', intent: { action: 'set-duty' }, requestBody: { who, note }, metadata: {} };
+    const input = { id, adult: session.adult, resource: 'duty', intent: { action: 'set-duty' }, requestBody: { who, note, ...(Object.hasOwn(payload, 'expectedDutyVersion') ? {expectedDutyVersion: payload.expectedDutyVersion} : {}) }, metadata: {} };
+    if (!store.getOperation(id) && (requireDutyVersion || Object.hasOwn(payload, 'expectedDutyVersion')) && payload.expectedDutyVersion !== dutyVersion()) throw new HttpError(409, 'The duty assignment changed. Close this form and open it again.');
     const begun = sameOperation(store, input);
     if (!begun.created) return operationResult(begun.operation);
     store.appendDutyHistory({ operationId: id, who, note, adult: session.adult, occurredAt: new Date().toISOString() });
@@ -240,8 +245,13 @@ export function createHousehold({ store, sessions, records }: { store: Store; se
 
   async function exportCsv(session: Session, range: Range): Promise<string> {
     const current = await records.state(session, range) as Record<string, unknown>;
+    if (Array.isArray(current.unavailableResources) && current.unavailableResources.length) throw new HttpError(503, 'Some records are unavailable. Try the export again.');
     return csvFor(current);
   }
 
-  return { state, savePreference, saveDuty, saveReminder, deleteReminder, exportCsv };
+  function atomic<Args extends unknown[], Value>(write:(...args:Args)=>Value) {
+    return (...args:Args) => store.atomic(() => write(...args));
+  }
+  return {state,savePreference:atomic(savePreference),saveDuty:atomic(saveDuty),
+    saveReminder:atomic(saveReminder),deleteReminder:atomic(deleteReminder),exportCsv};
 }

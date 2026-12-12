@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import test, {mock} from 'node:test';
 import assert from 'node:assert/strict';
 import { createAI, DEFAULT_AI_MODEL } from '../server/ai.ts';
@@ -6,8 +7,10 @@ import {format} from 'node:util';
 import {createRouter} from '../server/router.ts';
 import {createApp} from '../server/app.ts';
 
+const providerKey = randomUUID(), generalKey = randomUUID(), legacyKey = randomUUID();
+const containsProviderSecret = (message:string) => message.includes(providerKey) || message.includes('PRIVATE_PROVIDER_BODY');
 const session = {sessionId: 'a'.repeat(43), csrfToken: 'csrf', adult: 'PRIVATE_ADULT'};
-const env = {LITTLE_DAYS_AI_ENABLED: 'true', LITTLE_DAYS_AI_MODEL: 'synthetic-model', LITTLE_DAYS_ANTHROPIC_API_KEY: 'synthetic-key'};
+const env = {LITTLE_DAYS_AI_ENABLED: 'true', LITTLE_DAYS_AI_MODEL: 'synthetic-model', LITTLE_DAYS_ANTHROPIC_API_KEY: providerKey};
 const grants = Object.fromEntries(['children', 'feedings', 'pumping', 'sleep', 'changes', 'notes', 'temperature', 'weight', 'height', 'head-circumference', 'tummy-times', 'medication'].map(key => [key, {view: true}]));
 function fixture(model = 'synthetic-model') {
   const store = openStore(':memory:');
@@ -26,13 +29,39 @@ function fixture(model = 'synthetic-model') {
   return {store, state, reads, calls, options, setOutput: value => {output = value;}, setContent: value => {content = value;}, setStop: value => {stop = value;}, setFailure: value => {failure = value;}};
 }
 
+test('AI groups mixed feeds and hides the grouping buffer and unavailable measurements', async () => {
+  const f = fixture();
+  try {
+    f.state.entries = [
+      {id:'feedings:1',type:'feed',sid:'PRIVATE_SESSION',t:600,dur:10,side:'L'},
+      {id:'feedings:2',type:'bottle',sid:'PRIVATE_SESSION',t:610,dur:5,ml:60,unit:'ml',milk:'formula'},
+      {id:'feedings:3',type:'feed',sid:'PRIVATE_BOUNDARY',t:-7*1440+1435,dur:5,side:'L'},
+      {id:'feedings:buffer',type:'bottle',t:-7*1440+1400,dur:5,ml:99,unit:'ml'},
+      {id:'feedings:4',type:'bottle',sid:'PRIVATE_BOUNDARY',t:-6*1440+5,dur:5,ml:30,unit:'ml'},
+      {id:'notes:buffer',type:'other',what:'tummy',t:-7*1440+600,dur:20},
+      {id:'height:1',type:'growth',t:600,cm:50,unit:'cm'},
+    ] as any;
+    Object.assign(f.state,{unavailableResources:['height']});
+    await createAI(f.options).chat(session,{question:'What feeds were recorded?',lang:'en'});
+    const context=JSON.parse(JSON.parse(f.calls[0].body.messages[0].content).context);
+    assert.equal(context.entries.find(e=>e.id==='feedings:1').sid,context.entries.find(e=>e.id==='feedings:2').sid);
+    assert.ok(context.facts.some(f=>f.topic==='feeds'&&f.body.startsWith('1 feed recorded 2026-11-08')));
+    assert.ok(!context.facts.some(f=>f.topic==='feeds'&&f.body.endsWith('2026-11-02.')));
+    assert.equal(context.resources.height.access,'unavailable');
+    assert.ok(!JSON.stringify(context).includes('PRIVATE_'));
+    assert.ok(!context.entries.some(e=>['feedings:3','feedings:buffer','notes:buffer','height:1'].includes(e.id)));
+    const ids=new Set(context.entries.map(e=>e.id));
+    assert.ok(context.facts.every(f=>(f.evidence||[]).every(e=>e.kind!=='record'||ids.has(e.id))));
+  } finally {f.store.close();}
+});
+
 test('AI sends compact permitted context, fresh seven-day range, and server-owned references', async () => {
   const f = fixture();
   try {
     const result = await createAI(f.options).chat(session, {question: 'What was recorded?', lang: 'en', factId: 'invented-fact'});
-    assert.deepEqual(f.reads[0], {from: '2026-11-02', to: '2026-11-09', label: 'Nov 2, 2026 – Nov 8, 2026; today so far · America/Mexico_City'});
+    assert.deepEqual(f.reads[0], {from: '2026-11-01', to: '2026-11-09', label: 'Nov 2, 2026 – Nov 8, 2026; today so far · America/Mexico_City'});
     const sent = JSON.stringify(f.calls[0].body);
-    for (const secret of ['PRIVATE_', '2026-10-01', 'synthetic-key']) assert.ok(!sent.includes(secret), secret);
+    for (const secret of ['PRIVATE_', '2026-10-01', providerKey]) assert.ok(!sent.includes(secret), secret);
     assert.ok(sent.includes('First smile'));
     assert.deepEqual(result.references, [{kind: 'record', id: 'feedings:1', label: 'Feeding · Nov 8, 2026', date: '2026-11-08'}]);
     assert.equal(f.calls[0].url, 'https://api.anthropic.com/v1/messages');
@@ -175,7 +204,7 @@ test('with no key, every AI route makes 0 provider calls and the session says AI
   const f = fixture();
   const spy = {calls: 0}, counting = async () => {spy.calls++; throw new Error('the provider must not be called');};
   try {
-    const states = [{}, {LITTLE_DAYS_AI_ENABLED: 'true', LITTLE_DAYS_AI_MODEL: 'synthetic-model'}, {...env, LITTLE_DAYS_ANTHROPIC_API_KEY: ''}, {LITTLE_DAYS_AI_ENABLED: 'false', LITTLE_DAYS_ANTHROPIC_API_KEY: 'synthetic-key'}, {ANTHROPIC_API_KEY: 'synthetic-key'}];
+    const states = [{}, {LITTLE_DAYS_AI_ENABLED: 'true', LITTLE_DAYS_AI_MODEL: 'synthetic-model'}, {...env, LITTLE_DAYS_ANTHROPIC_API_KEY: ''}, {LITTLE_DAYS_AI_ENABLED: 'false', LITTLE_DAYS_ANTHROPIC_API_KEY: providerKey}, {ANTHROPIC_API_KEY: providerKey}];
     for (const partial of states) {
       const ai = createAI({...f.options, env: partial, fetch: counting as any});
       assert.equal(ai.status().available, false, JSON.stringify(Object.keys(partial)));
@@ -441,13 +470,13 @@ test('AI is on by default with only the installer\'s own key, and uses the defau
   const f = fixture();
   try {
     // As compose.yaml passes them: the model setting is present but empty.
-    const ai = createAI({...f.options, env: {LITTLE_DAYS_AI_MODEL: '', LITTLE_DAYS_ANTHROPIC_API_KEY: 'synthetic-key'}});
+    const ai = createAI({...f.options, env: {LITTLE_DAYS_AI_MODEL: '', LITTLE_DAYS_ANTHROPIC_API_KEY: providerKey}});
     assert.deepEqual(ai.status(), {available: true, provider: 'Anthropic', dailyDevelopment: true});
     const reply = await ai.chat(session, {question: 'How was sleep?', lang: 'en'});
     assert.match(JSON.stringify(reply), /A feeding was recorded\./);
     assert.equal(f.calls.length, 1);
     assert.equal(f.calls[0].body.model, 'claude-haiku-5-5');
-    assert.equal(f.calls[0].init.headers['x-api-key'], 'synthetic-key');
+    assert.equal(f.calls[0].init.headers['x-api-key'], providerKey);
   } finally {f.store.close();}
 });
 
@@ -460,7 +489,7 @@ function compatible(env: Record<string, string>, body: any = reply(), status = 2
   const options = {...f.options, env, fetch: (async (url, init) => {calls.push({url, init, body: JSON.parse(String(init.body))}); return new Response(JSON.stringify(body), {status});}) as typeof fetch};
   return {f, calls, options};
 }
-const openaiEnv = {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_API_KEY: 'synthetic-key', LITTLE_DAYS_AI_MODEL: 'synthetic-model'};
+const openaiEnv = {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_API_KEY: providerKey, LITTLE_DAYS_AI_MODEL: 'synthetic-model'};
 
 test('provider openai sends Chat Completions with a Bearer key and runs the same answer checks', async () => {
   const c = compatible(openaiEnv);
@@ -471,7 +500,7 @@ test('provider openai sends Chat Completions with a Bearer key and runs the same
     assert.deepEqual(result.references, [{kind: 'record', id: 'feedings:1', label: 'Feeding · Nov 8, 2026', date: '2026-11-08'}]);
     const [call] = c.calls;
     assert.equal(call.url, 'https://api.openai.com/v1/chat/completions');
-    assert.equal(call.init.headers.authorization, 'Bearer synthetic-key');
+    assert.equal(call.init.headers.authorization, `Bearer ${providerKey}`);
     assert.equal(call.init.headers['x-api-key'], undefined);
     assert.equal(call.body.model, 'synthetic-model');
     assert.deepEqual(call.body.response_format, {type: 'json_schema', json_schema: {name: 'answer', strict: true, schema: {type: 'object', additionalProperties: false, required: ['answer', 'record_ids', 'source_ids'], properties: {answer: {type: 'string'}, record_ids: {type: 'array', items: {type: 'string'}}, source_ids: {type: 'array', items: {type: 'string'}}}}}});
@@ -494,29 +523,29 @@ test('provider openai rejects an invented reference, a cut-off reply and a provi
   for (const [label, reply] of [
     ['invented reference', {choices: [{finish_reason: 'stop', message: {content: JSON.stringify({...supported, record_ids: ['feedings:999']})}}]}],
     ['cut off', {choices: [{finish_reason: 'length', message: {content: JSON.stringify(supported)}}]}],
-    ['no choices', {error: {message: 'synthetic-key PRIVATE_PROVIDER_BODY'}}],
+    ['no choices', {error: {message: `${providerKey} PRIVATE_PROVIDER_BODY`}}],
   ] as const) await t.test(label, async () => {
     const c = compatible(openaiEnv, reply);
     const logged = mock.method(console, 'error', () => {});
     try {
-      await assert.rejects(createAI(c.options).chat(session, {question: 'x', lang: 'en'}), error => error.status === 502 && !/synthetic-key|PRIVATE_PROVIDER_BODY/.test(error.message));
+      await assert.rejects(createAI(c.options).chat(session, {question: 'x', lang: 'en'}), error => error.status === 502 && !containsProviderSecret(error.message));
     } finally {logged.mock.restore(); c.f.store.close();}
   });
 });
 
 test('provider openai is unavailable and calls nothing without a model, with a bad base URL, or remote without a key', async () => {
   const states = [
-    {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_API_KEY: 'synthetic-key'},
+    {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_API_KEY: providerKey},
     {...openaiEnv, LITTLE_DAYS_AI_MODEL: ''},
     {...openaiEnv, LITTLE_DAYS_AI_BASE_URL: 'not a url'},
     {...openaiEnv, LITTLE_DAYS_AI_BASE_URL: 'ftp://models.test/v1'},
     {...openaiEnv, LITTLE_DAYS_AI_API_KEY: ''},
     {...openaiEnv, LITTLE_DAYS_AI_API_KEY: '', LITTLE_DAYS_AI_BASE_URL: 'https://openrouter.ai/api/v1'},
-    {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_MODEL: 'synthetic-model', OPENAI_API_KEY: 'synthetic-key'},
-    {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_MODEL: 'synthetic-model', LITTLE_DAYS_ANTHROPIC_API_KEY: 'synthetic-key'},
+    {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_MODEL: 'synthetic-model', OPENAI_API_KEY: providerKey},
+    {LITTLE_DAYS_AI_PROVIDER: 'openai', LITTLE_DAYS_AI_MODEL: 'synthetic-model', LITTLE_DAYS_ANTHROPIC_API_KEY: providerKey},
     {...openaiEnv, LITTLE_DAYS_AI_ENABLED: 'false'},
     {...openaiEnv, LITTLE_DAYS_AI_PROVIDER: 'gemini'},
-    {LITTLE_DAYS_AI_API_KEY: 'synthetic-key', LITTLE_DAYS_AI_MODEL: 'anthropic/claude-haiku-5-5'},
+    {LITTLE_DAYS_AI_API_KEY: providerKey, LITTLE_DAYS_AI_MODEL: 'anthropic/claude-haiku-5-5'},
   ];
   for (const env of states) {
     const c = compatible(env);
@@ -545,9 +574,9 @@ test('provider openai on this computer works without a key and sends no Authoriz
 
 test('provider anthropic takes the general key, prefers it to the older name, and still accepts the older name alone', async () => {
   for (const [env, key] of [
-    [{LITTLE_DAYS_AI_API_KEY: 'general-key'}, 'general-key'],
-    [{LITTLE_DAYS_AI_PROVIDER: 'anthropic', LITTLE_DAYS_AI_API_KEY: 'general-key', LITTLE_DAYS_ANTHROPIC_API_KEY: 'older-key'}, 'general-key'],
-    [{LITTLE_DAYS_AI_ENABLED: 'true', LITTLE_DAYS_AI_MODEL: 'claude-sonnet-5-5', LITTLE_DAYS_ANTHROPIC_API_KEY: 'older-key'}, 'older-key'],
+    [{LITTLE_DAYS_AI_API_KEY: generalKey}, generalKey],
+    [{LITTLE_DAYS_AI_PROVIDER: 'anthropic', LITTLE_DAYS_AI_API_KEY: generalKey, LITTLE_DAYS_ANTHROPIC_API_KEY: legacyKey}, generalKey],
+    [{LITTLE_DAYS_AI_ENABLED: 'true', LITTLE_DAYS_AI_MODEL: 'claude-sonnet-5-5', LITTLE_DAYS_ANTHROPIC_API_KEY: legacyKey}, legacyKey],
   ] as const) {
     const f = fixture();
     try {
@@ -562,7 +591,7 @@ test('provider anthropic takes the general key, prefers it to the older name, an
 
 test('provider openai fails a non-2xx or oversized reply that holds a valid answer, and logs no key or provider text', async t => {
   for (const [label, body, status] of [
-    ['non-2xx', reply({error: {message: 'synthetic-key PRIVATE_PROVIDER_BODY'}}), 401],
+    ['non-2xx', reply({error: {message: `${providerKey} PRIVATE_PROVIDER_BODY`}}), 401],
     ['oversized', reply({padding: 'PRIVATE_PROVIDER_BODY'.repeat(2000)}), 200],
   ] as const) await t.test(label, async () => {
     const c = compatible(openaiEnv, body, status);
@@ -570,9 +599,9 @@ test('provider openai fails a non-2xx or oversized reply that holds a valid answ
     const capture = (...args: unknown[]) => { lines.push(format(...args)); };
     const errors = mock.method(console, 'error', capture), logs = mock.method(console, 'log', capture);
     try {
-      await assert.rejects(createAI(c.options).chat(session, {question: 'x', lang: 'en'}), error => error.status === 502 && !/synthetic-key|PRIVATE_PROVIDER_BODY/.test(error.message));
+      await assert.rejects(createAI(c.options).chat(session, {question: 'x', lang: 'en'}), error => error.status === 502 && !containsProviderSecret(error.message));
       assert.equal(c.calls.length, 1);
-      assert.ok(lines.length > 0 && lines.every(line => !/synthetic-key|PRIVATE_PROVIDER_BODY/.test(line)), JSON.stringify(lines));
+      assert.ok(lines.length > 0 && lines.every(line => !containsProviderSecret(line)), JSON.stringify(lines));
     } finally {errors.mock.restore(); logs.mock.restore(); c.f.store.close();}
   });
 });
